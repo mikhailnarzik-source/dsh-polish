@@ -161,7 +161,7 @@ function matches(node, selector) {
   if (selector === 'button') return node.tagName === 'BUTTON'
   if (selector === 'svg') return node.tagName === 'SVG'
   if (selector === 'nav button') return node.tagName === 'BUTTON' && hasAncestorTag(node, 'NAV')
-  if (selector === '[data-dsh-panel-emoji]') return node.attrs['data-dsh-panel-emoji'] !== undefined
+  if (selector === '[data-dsh-polish-panel-icon]') return node.attrs['data-dsh-polish-panel-icon'] !== undefined
   if (selector === '[data-detail-document]') return node.attrs['data-detail-document'] !== undefined
   if (selector === '[data-dsh-polish-desc]') return node.attrs['data-dsh-polish-desc'] !== undefined
   if (selector === '[data-dsh-polish-doc]') return node.attrs['data-dsh-polish-doc'] !== undefined
@@ -309,66 +309,88 @@ const panelRows = []
 function makePanelRow(label, options = {}) {
   const button = new FakeElement('button')
   button.setAttribute('type', 'button')
-  button.setAttribute('aria-label', label)
+  if (label !== null) button.setAttribute('aria-label', label)
   let glyph = null
   if (options.noGlyph !== true) {
     glyph = new FakeElement('span')
     glyph.className = 'wtg9ga_panelGlyph'
     glyph.setAttribute('aria-hidden', 'true')
-    if (typeof options.emoji === 'string') {
-      const emoji = new FakeElement('span')
-      emoji.textContent = options.emoji
-      glyph.appendChild(emoji)
+    if (typeof options.text === 'string') {
+      const text = new FakeElement('span')
+      text.textContent = options.text
+      glyph.appendChild(text)
     }
-    if (options.emoji === undefined && options.svg !== false) glyph.appendChild(new FakeElement('svg'))
+    if (options.ownIcon === true) {
+      // Готовый span нашей мини-иконки (страховочная строка): текста и svg нет.
+      const own = new FakeElement('span')
+      own.className = 'dsh-polish-panel-icon'
+      own.setAttribute('data-dsh-polish-glyph', 'cards')
+      glyph.appendChild(own)
+    }
+    if (options.text === undefined && options.ownIcon !== true && options.svg !== false) {
+      glyph.appendChild(new FakeElement('svg'))
+    }
     button.appendChild(glyph)
   }
   navElement.appendChild(button)
-  panelRows.push({ button, glyph, label })
+  panelRows.push({
+    button,
+    glyph,
+    label,
+    svg: glyph !== null && options.svg !== false && options.text === undefined && options.ownIcon !== true,
+  })
   return button
 }
 
-// Карта меток ru/en: каждая кнопка должна получить свой эмодзи.
-const PANEL_EMOJI_CASES = [
-  ['Плагины', '🧩'],
-  ['Plugins', '🧩'],
-  ['Календарь', '📅'],
-  ['Calendar', '📅'],
-  ['Расходы', '💰'],
-  ['Expenses', '💰'],
-  ['Синхронизация сессий', '🔄'],
-  ['Session sync', '🔄'],
-  ['Задачи автоматизации', '⏰'],
-  ['Automation tasks', '⏰'],
-  ['Карточки', '🧩'],
-  ['Cards', '🧩'],
-  ['Сжатие диалога', '🗜️'],
-  ['Dialog compaction', '🗜️'],
-  ['Ревью изменений', '🔍'],
-  ['Changes review', '🔍'],
-  ['Уведомления', '🔔'],
-  ['Notifications', '🔔'],
-  ['Команда', '👥'],
-  ['Team', '👥'],
-  ['Сейф', '🔑'],
-  ['Vault', '🔑'],
-  ['Pyrus: мои задачи', '📋'],
-  ['Pyrus: my tasks', '📋'],
-  ['Входящие', '📥'],
-  ['Inbox', '📥'],
-  ['Оформление интерфейса', '🎨'],
-  ['Appearance', '🎨'],
-  ['Кит-помощник', '🐳'],
-  ['Whale Companion', '🐳'],
-  ['Запуск браузера', '🌐'],
-  ['Browser', '🌐'],
+// Метки ru/en → id cloud-глифа. `tile` — нейтральная «плитка» для метки без
+// собственного глифа (например, второй панели синхронизации).
+const PANEL_GLYPH_CASES = [
+  ['Плагины', 'plugins'],
+  ['Plugins', 'plugins'],
+  ['Календарь', 'calendar'],
+  ['Calendar', 'calendar'],
+  ['Расходы', 'expenses'],
+  ['Expenses', 'expenses'],
+  ['Синхронизация сессий', 'sessions'],
+  ['Session sync', 'sessions'],
+  ['Задачи автоматизации', 'tile'],
+  ['Automation tasks', 'tile'],
+  ['Карточки', 'cards'],
+  ['Cards', 'cards'],
+  ['Сжатие диалога', 'compact'],
+  ['Dialog compaction', 'compact'],
+  ['Ревью изменений', 'review'],
+  ['Changes review', 'review'],
+  ['Уведомления', 'notify'],
+  ['Notifications', 'notify'],
+  ['Команда', 'team'],
+  ['Team', 'team'],
+  ['Сейф', 'vault'],
+  ['Vault', 'vault'],
+  ['Pyrus: мои задачи', 'pyrus'],
+  ['Pyrus: my tasks', 'pyrus'],
+  ['Входящие', 'inbox'],
+  ['Inbox', 'inbox'],
+  ['Оформление интерфейса', 'polish'],
+  ['Appearance', 'polish'],
+  ['Кит-помощник', 'whale'],
+  ['Whale Companion', 'whale'],
+  ['Запуск браузера', 'browser'],
+  ['Browser', 'browser'],
 ]
-const panelEmojiButtons = PANEL_EMOJI_CASES.map(([label]) => makePanelRow(label))
-// Кнопки, которые трогать нельзя: чужая метка, уже эмодзи, нет глифа, нет svg.
-const untouchedForeign = makePanelRow('Ещё')
-const untouchedEmoji = makePanelRow('Карточки', { emoji: '🧩' })
+// Все глифы, для которых в CSS обязан быть data-URI (15 плагинов + «плитка»).
+const PANEL_GLYPH_IDS = [
+  'plugins', 'calendar', 'expenses', 'sessions', 'cards', 'compact', 'review',
+  'notify', 'team', 'vault', 'pyrus', 'inbox', 'polish', 'whale', 'browser', 'tile',
+]
+const panelGlyphButtons = PANEL_GLYPH_CASES.map(([label]) => makePanelRow(label))
+// Кнопки, которые трогать нельзя: уже с текстом/своей иконкой, нет глифа, нет svg.
+const tileForeign = makePanelRow('Ещё')
+const untouchedText = makePanelRow('Карточки', { text: 'Иконка' })
+const untouchedOwnIcon = makePanelRow('Карточки', { ownIcon: true })
 const untouchedNoGlyph = makePanelRow('Плагины', { noGlyph: true })
 const untouchedNoSvg = makePanelRow('Плагины', { svg: false })
+const untouchedNoLabel = makePanelRow(null)
 // Метка с другим регистром и неразрывным пробелом — нормализуется и помечается.
 const panelCaseButton = makePanelRow('  ПЛАГИНЫ  ')
 const panelNbspButton = makePanelRow('Синхронизация\u00a0сессий')
@@ -542,8 +564,9 @@ assert.equal(ownSidebarRegs[0].options.label(), dict['shortcut.polish.title'], '
 const ownIcon = ownSidebarRegs[0].component({ size: 16, active: false })
 assert.equal(ownIcon.type, 'span', 'иконка строки — span')
 assert.equal(ownIcon.props['data-dsh-polish-icon'], 'polish')
-assert.equal(ownIcon.props.style.width, 16)
-assert.equal(ownIcon.children[0], '🎨', 'иконка своей строки — 🎨')
+assert.equal(ownIcon.props.className, 'dsh-polish-panel-icon', 'класс мини-иконки у своей строки')
+assert.equal(ownIcon.props['data-dsh-polish-glyph'], 'polish', 'своя строка — глиф polish (карандаш)')
+assert.equal(ownIcon.children.length, 0, 'иконка рисуется фоном CSS, без текста и эмодзи')
 assert.equal(
   registrations.some((item) =>
     FOREIGN_PANEL_IDS.some((id) => item.options.key === `plugin-${id}` || item.options.id === `plugin-${id}`),
@@ -675,17 +698,42 @@ assert.match(css, /\[class\*="detailDesc"\]\.is-open > \.dsh-polish-desc-body/)
 assert.match(css, /\[data-detail-document\]\.dsh-polish-doc-hidden/)
 assert.match(css, /display: none !important/)
 
-// Цветные эмодзи-иконки левой панели: скрыть svg, показать ::before из атрибута.
-assert.match(css, /nav button\[data-dsh-panel-emoji\] \[class\*="panelGlyph"\] svg/, 'правило скрывает svg у помеченной панели')
-assert.match(css, /content: attr\(data-dsh-panel-emoji\)/, '::before берёт эмодзи из data-атрибута')
+// Единые cloud-иконки левой панели: класс 20×20, фон data-URI, svg скрыт,
+// никаких эмодзи и ::before.
+assert.match(css, /\.dsh-polish-panel-icon \{/, 'базовый класс мини-иконки')
+assert.match(css, /\[class\*="panelGlyph"\]\.dsh-polish-panel-icon svg/, 'правило скрывает штатный svg')
+assert.match(css, /width: 20px;/, 'иконка 20 px')
+assert.match(css, /background-size: contain/, 'фон не обрезается')
+assert.match(css, /background-repeat: no-repeat/, 'фон без повторов')
+assert.match(css, /background-position: center/, 'фон по центру')
 assert.match(
   css,
-  /font-family: "Segoe UI Emoji", "Noto Color Emoji", "Apple Color Emoji", sans-serif/,
-  'цветной эмодзи-шрифт',
+  /\[class\*="collapsed"\] \[class\*="panelGlyph"\]\.dsh-polish-panel-icon/,
+  'правило для свёрнутой панели (тоже 20 px)',
 )
-assert.match(css, /font-size: 17px/, 'эмодзи 17 px в раскрытой панели')
-assert.match(css, /\[class\*="collapsed"\] nav button\[data-dsh-panel-emoji\]/, 'правило для свёрнутой панели')
-assert.match(css, /font-size: 18px/, 'эмодзи 18 px в свёрнутой панели')
+assert.doesNotMatch(css, /::before/, 'эмодзи через ::before больше не рисуются')
+assert.doesNotMatch(css, /Segoe UI Emoji/, 'эмодзи-шрифт убран')
+
+// Для каждого глифа — своё правило фона с облачным градиентом и белым глифом.
+function backgroundSvgOf(glyphId) {
+  const pattern = new RegExp(
+    '\\.dsh-polish-panel-icon\\[data-dsh-polish-glyph="' + glyphId + '"\\] \\{\\s*background-image: url\\("([^"]+)"\\)',
+  )
+  const match = css.match(pattern)
+  assert.ok(match !== null, `правило фона для глифа ${glyphId}`)
+  return decodeURIComponent(match[1])
+}
+for (const glyphId of PANEL_GLYPH_IDS) {
+  const svg = backgroundSvgOf(glyphId)
+  assert.match(svg, /^data:image\/svg\+xml,/, `${glyphId}: data-URI SVG в background-image`)
+  assert.match(svg, /width="20" height="20" viewBox="0 0 20 20"/, `${glyphId}: canvas 20×20`)
+  assert.match(svg, /rx="5"/, `${glyphId}: rounded rect rx=5`)
+  assert.match(svg, /stop-color="#6EE2FF"/, `${glyphId}: градиент начинается с #6EE2FF`)
+  assert.match(svg, /stop-color="#4882FF"/, `${glyphId}: градиент заканчивается #4882FF`)
+  assert.match(svg, /stroke="#FFFFFF"/, `${glyphId}: белый глиф`)
+  assert.match(svg, /stroke-width="2.4"/, `${glyphId}: штрих 2.4 в системе 24`)
+  assert.match(svg, /scale\(0\.6\)/, `${glyphId}: глиф 24×24 вписан в 20×20`)
+}
 
 /* --- Наведение и фокус для всех интерактивных элементов ------------------ */
 
@@ -920,27 +968,32 @@ assert.equal(descElement.childNodes.filter((node) => hasClass(node, 'dsh-polish-
 assert.equal(docSection.previousElementSibling, docBarAtStart, 'строка документа не задублирована')
 assert.equal(detailSections.childNodes.filter((node) => hasClass(node, 'dsh-polish-desc-bar')).length, 1)
 
-/* --- Цветные эмодзи во всей левой панели -------------------------------- */
+/* --- Единые cloud-иконки во всей левой панели ---------------------------- */
 
-const PANEL_EMOJI_ATTR = 'data-dsh-panel-emoji'
-assert.equal(panelEmojiButtons.length, PANEL_EMOJI_CASES.length)
-for (const [index, [label, emoji]] of PANEL_EMOJI_CASES.entries()) {
+const PANEL_GLYPH_ATTR = 'data-dsh-polish-glyph'
+const PANEL_BUTTON_ATTR = 'data-dsh-polish-panel-icon'
+assert.equal(panelGlyphButtons.length, PANEL_GLYPH_CASES.length)
+for (const [index, [label, glyphId]] of PANEL_GLYPH_CASES.entries()) {
   const row = panelRows[index]
   assert.equal(row.button.getAttribute('aria-label'), label, `${label}: aria-label не тронут`)
-  assert.equal(row.button.getAttribute(PANEL_EMOJI_ATTR), emoji, `${label}: эмодзи на кнопке`)
-  assert.equal(row.glyph.getAttribute(PANEL_EMOJI_ATTR), emoji, `${label}: атрибут для ::before на глифе`)
+  assert.equal(row.button.getAttribute(PANEL_BUTTON_ATTR), glyphId, `${label}: маркер кнопки — id глифа`)
+  assert.equal(row.glyph.getAttribute(PANEL_GLYPH_ATTR), glyphId, `${label}: id глифа на span.panelGlyph`)
+  assert.ok(hasClass(row.glyph, 'dsh-polish-panel-icon'), `${label}: класс dsh-polish-panel-icon на глифе`)
   assert.ok(
     row.glyph.childNodes.some((node) => node.tagName === 'SVG'),
-    `${label}: svg остаётся в DOM, его скрывает CSS`,
+    `${label}: штатный svg остаётся в DOM, его скрывает CSS`,
   )
 }
-assert.equal(panelCaseButton.getAttribute(PANEL_EMOJI_ATTR), '🧩', 'регистр и пробелы нормализуются')
-assert.equal(panelNbspButton.getAttribute(PANEL_EMOJI_ATTR), '🔄', 'неразрывный пробел нормализуется')
-assert.equal(panelSvgTitleButton.getAttribute(PANEL_EMOJI_ATTR), '👥', 'title внутри svg не мешает замене')
-assert.equal(untouchedForeign.getAttribute(PANEL_EMOJI_ATTR), null, 'метка не из карты — не трогаем')
-assert.equal(untouchedEmoji.getAttribute(PANEL_EMOJI_ATTR), null, 'внутри уже эмодзи-компонент — не трогаем')
-assert.equal(untouchedNoGlyph.getAttribute(PANEL_EMOJI_ATTR), null, 'нет span.panelGlyph — не трогаем')
-assert.equal(untouchedNoSvg.getAttribute(PANEL_EMOJI_ATTR), null, 'в глифе нет svg — не трогаем')
+assert.equal(panelCaseButton.getAttribute(PANEL_BUTTON_ATTR), 'plugins', 'регистр и пробелы нормализуются')
+assert.equal(panelNbspButton.getAttribute(PANEL_BUTTON_ATTR), 'sessions', 'неразрывный пробел нормализуется')
+assert.equal(panelSvgTitleButton.getAttribute(PANEL_BUTTON_ATTR), 'team', 'title внутри svg не мешает замене')
+assert.equal(tileForeign.getAttribute(PANEL_BUTTON_ATTR), 'tile', 'незнакомая метка получает «плитку», а не эмодзи')
+assert.equal(tileForeign.getAttribute('aria-label'), 'Ещё', 'незнакомая метка: aria-label не тронут')
+assert.equal(untouchedText.getAttribute(PANEL_BUTTON_ATTR), null, 'текстовая иконка — не трогаем')
+assert.equal(untouchedOwnIcon.getAttribute(PANEL_BUTTON_ATTR), null, 'готовая наша иконка без svg — не трогаем')
+assert.equal(untouchedNoGlyph.getAttribute(PANEL_BUTTON_ATTR), null, 'нет span.panelGlyph — не трогаем')
+assert.equal(untouchedNoSvg.getAttribute(PANEL_BUTTON_ATTR), null, 'в глифе нет svg — не трогаем')
+assert.equal(untouchedNoLabel.getAttribute(PANEL_BUTTON_ATTR), null, 'без aria-label — не трогаем')
 
 // Observer следит именно за nav, а не за всем документом.
 const panelObserver = observers.find((item) =>
@@ -960,22 +1013,23 @@ assert.ok(
 // Перерисовка любой панели: новая кнопка помечается по колбэку observer.
 const addedButton = makePanelRow('Календарь')
 panelObserver.callback()
-assert.equal(addedButton.getAttribute(PANEL_EMOJI_ATTR), '📅', 'новая кнопка после перерисовки')
+assert.equal(addedButton.getAttribute(PANEL_BUTTON_ATTR), 'calendar', 'новая кнопка после перерисовки')
 
-// Смена языка: эмодзи остаётся, а чужая метка снимает атрибут.
+// Смена языка: глиф тот же, незнакомая метка — «плитка», aria не ломается.
 const pluginsRow = panelRows[0]
 pluginsRow.button.setAttribute('aria-label', 'Plugins')
 panelObserver.callback()
-assert.equal(pluginsRow.button.getAttribute(PANEL_EMOJI_ATTR), '🧩', 'en-метка после смены языка')
+assert.equal(pluginsRow.button.getAttribute(PANEL_BUTTON_ATTR), 'plugins', 'en-метка после смены языка')
 pluginsRow.button.setAttribute('aria-label', 'Неизвестная панель')
 panelObserver.callback()
-assert.equal(pluginsRow.button.getAttribute(PANEL_EMOJI_ATTR), null, 'неизвестная метка снимает атрибут')
-assert.equal(pluginsRow.glyph.getAttribute(PANEL_EMOJI_ATTR), null, 'атрибут глифа тоже снят')
+assert.equal(pluginsRow.button.getAttribute(PANEL_BUTTON_ATTR), 'tile', 'незнакомая метка — «плитка»')
+assert.equal(pluginsRow.glyph.getAttribute(PANEL_GLYPH_ATTR), 'tile', 'id глифа у незнакомой метки — tile')
+assert.equal(pluginsRow.button.getAttribute('aria-label'), 'Неизвестная панель', 'aria-label не переписан')
 pluginsRow.button.setAttribute('aria-label', 'Плагины')
 panelObserver.callback()
-assert.equal(pluginsRow.button.getAttribute(PANEL_EMOJI_ATTR), '🧩', 'возврат ru-метки')
+assert.equal(pluginsRow.button.getAttribute(PANEL_BUTTON_ATTR), 'plugins', 'возврат ru-метки')
 
-// React пересоздал svg-глиф: атрибут для ::before ставится на новый узел.
+// React пересоздал svg-глиф: класс и id глифа ставятся на новый узел.
 const expensesRow = panelRows[4]
 const newGlyph = new FakeElement('span')
 newGlyph.className = 'wtg9ga_panelGlyph'
@@ -985,7 +1039,8 @@ expensesRow.button.removeChild(expensesRow.glyph)
 expensesRow.button.appendChild(newGlyph)
 expensesRow.glyph = newGlyph
 panelObserver.callback()
-assert.equal(newGlyph.getAttribute(PANEL_EMOJI_ATTR), '💰', 'новый глиф получает эмодзи-атрибут')
+assert.equal(newGlyph.getAttribute(PANEL_GLYPH_ATTR), 'expenses', 'новый глиф получает id глифа')
+assert.ok(hasClass(newGlyph, 'dsh-polish-panel-icon'), 'новый глиф получает класс мини-иконки')
 assert.equal(newGlyph.childNodes.length, 1, 'svg не удаляется из DOM')
 
 /* --- Отключение оформления возвращает исходную разметку ------------------ */
@@ -1002,18 +1057,23 @@ assert.equal(hasClass(docSection, 'dsh-polish-doc-hidden'), false, 'скрыва
 assert.equal(getComputedStyle(docSection).display, 'block', 'документ виден как был')
 assert.equal(detailSections.childNodes.length, 2, 'секции не сломаны: документ и конфиг')
 
-/* --- Выключение оформления снимает эмодзи-иконки ------------------------ */
+/* --- Выключение оформления снимает cloud-иконки -------------------------- */
 
-const panelEmojiCleanup = cleanups[3]
-assert.equal(typeof panelEmojiCleanup, 'function', 'у эмодзи-эффекта есть cleanup')
-panelEmojiCleanup()
+const panelIconsCleanup = cleanups[3]
+assert.equal(typeof panelIconsCleanup, 'function', 'у эффекта иконок есть cleanup')
+panelIconsCleanup()
 assert.equal(panelObserver.active, false, 'MutationObserver левой панели отключён')
 for (const row of panelRows) {
-  assert.equal(row.button.getAttribute(PANEL_EMOJI_ATTR), null, 'атрибут кнопки снят')
-  assert.equal(typeof row.button.getAttribute('aria-label'), 'string', 'aria-label не тронут')
+  assert.equal(row.button.getAttribute(PANEL_BUTTON_ATTR), null, 'маркер кнопки снят')
+  if (row.label !== null) {
+    assert.equal(typeof row.button.getAttribute('aria-label'), 'string', 'aria-label не тронут')
+  }
 }
 for (const row of panelRows) {
-  if (row.glyph !== null) assert.equal(row.glyph.getAttribute(PANEL_EMOJI_ATTR), null, 'атрибут глифа снят')
+  if (row.glyph === null) continue
+  assert.equal(row.glyph.getAttribute(PANEL_GLYPH_ATTR), null, 'id глифа снят — штатный svg вернулся')
+  assert.equal(hasClass(row.glyph, 'dsh-polish-panel-icon'), false, 'класс мини-иконки снят')
+  if (row.svg) assert.ok(row.glyph.childNodes.some((node) => node.tagName === 'SVG'), 'штатный svg остался в разметке')
 }
 
 // карточка рендерится без ошибок
@@ -1652,10 +1712,15 @@ assert.equal(autoToggles.every((toggle) => toggle.props.checked === true), true,
 const autoRows = rowsOf(autoPage)
 const widgetRow = autoRows.find((row) => row.props['data-dsh-polish-panel-row'] === 'widget')
 assert.match(JSON.stringify(widgetRow), /Виджет/, 'подпись новой панели — из слота (thunk)')
-assert.match(JSON.stringify(widgetRow), /🧩/, 'эмодзи новой панели по умолчанию')
+assert.match(JSON.stringify(widgetRow), /"data-dsh-polish-glyph":"tile"/, 'незнакомая панель в списке — «плитка»')
 const compactRow = autoRows.find((row) => row.props['data-dsh-polish-panel-row'] === 'compact')
 assert.match(JSON.stringify(compactRow), /Сжатие диалога/, 'известная панель берёт название из словаря')
-assert.match(JSON.stringify(compactRow), /🗜️/, 'известная панель берёт свой эмодзи')
+assert.match(
+  JSON.stringify(compactRow),
+  /"data-dsh-polish-glyph":"compact"/,
+  'известная панель в списке берёт свой cloud-глиф',
+)
+assert.doesNotMatch(JSON.stringify(widgetRow) + JSON.stringify(compactRow), /🎨|🧩|🗜️/, 'в списке панелей нет эмодзи')
 assert.match(JSON.stringify(autoPage), /включено: 5 из 5/, 'счётчик — все зарегистрированные панели')
 assert.equal(storage.has(PANEL_VISIBILITY_KEY), false, 'до первого изменения ключ не пишется')
 assert.equal(panelsEvents().length, 0, 'при загрузке событие панелей не отправляется')
@@ -1795,7 +1860,7 @@ const sidebarRegistrationsOf = (regs, panelId) =>
   regs.filter((item) => item.options?.name === 'sidebar.panellist' && item.options?.id === panelId)
 
 // main-панель есть, строки в sidebar.panellist нет: polish сам регистрирует
-// закреплённые панели с эмодзи-иконкой (whale 🐳, browser 🌐, незнакомый 🧩).
+// закреплённые панели с cloud-иконкой (whale, browser, незнакомый — «плитка»).
 const emergency = loadPolishPlugin([], undefined, {
   mains: ['plugin-whale', 'plugin-browser', 'plugin-mystery'],
 })
@@ -1806,19 +1871,22 @@ assert.equal(whaleRows[0].options.locale, 'dshPolish', 'подпись из сл
 assert.equal(typeof whaleRows[0].options.label, 'function', 'подпись — thunk')
 assert.equal(whaleRows[0].options.label(), 'Кит-помощник', 'название whale из ru-словаря')
 const whaleIcon = whaleRows[0].component({ size: 18 })
-assert.equal(whaleIcon.type, 'span', 'иконка — span с эмодзи')
-assert.equal(whaleIcon.children[0], '🐳', 'иконка whale — 🐳')
-assert.equal(whaleIcon.props.style.fontSize, 18, 'эмодзи 18 px по size prop')
-assert.equal(whaleIcon.props.style.width, 18)
-assert.equal(whaleRows[0].component({ size: 16 }).props.style.fontSize, 16, 'эмодзи 16 px по size prop')
+assert.equal(whaleIcon.type, 'span', 'иконка — span мини-иконки')
+assert.equal(whaleIcon.props['data-dsh-polish-glyph'], 'whale', 'иконка whale — глиф whale')
+assert.equal(whaleIcon.props.className, 'dsh-polish-panel-icon', 'класс мини-иконки у страховочной строки')
+assert.equal(whaleIcon.children.length, 0, 'иконка без текста: эмодзи больше нет')
 const browserRows = sidebarRegistrationsOf(emergency.registrations, 'plugin-browser')
 assert.equal(browserRows.length, 1, 'страховочная строка browser зарегистрирована')
 assert.equal(browserRows[0].options.label(), 'Запуск браузера', 'название browser из словаря')
-assert.equal(browserRows[0].component({ size: 16 }).children[0], '🌐', 'иконка browser — 🌐')
+assert.equal(browserRows[0].component({ size: 16 }).props['data-dsh-polish-glyph'], 'browser', 'иконка browser — глиф browser')
 const mysteryRows = sidebarRegistrationsOf(emergency.registrations, 'plugin-mystery')
 assert.equal(mysteryRows.length, 1, 'незнакомый id тоже получает страховочную строку')
 assert.equal(mysteryRows[0].options.label(), 'Mystery', 'имя незнакомого id — человекочитаемое')
-assert.equal(mysteryRows[0].component({ size: 16 }).children[0], '🧩', 'эмодзи незнакомого id по умолчанию')
+assert.equal(
+  mysteryRows[0].component({ size: 16 }).props['data-dsh-polish-glyph'],
+  'tile',
+  'незнакомый id — нейтральная «плитка», а не эмодзи',
+)
 assert.equal(mysteryRows[0].options.order, 200, 'незнакомый id — в конце списка')
 window.dispatchEvent(new FakeCustomEvent('dsh-polish:panels-changed'))
 window.dispatchEvent(new FakeCustomEvent('dsh-polish:panels-changed'))
@@ -2341,8 +2409,8 @@ assert.match(hostSource, /async function guardedWindowReload\(contents, ctx\)/, 
 assert.match(source, /const RELOAD_BLOCKED_EVENT = 'dsh-polish:reload-blocked'/, 'клиент слушает событие отложенной перезагрузки')
 assert.match(source, /window\.addEventListener\(RELOAD_BLOCKED_EVENT, onBlocked, true\)/, 'клиент подписан на событие хоста')
 
-// Эмодзи-иконки и hover/focus не сломаны: правила на месте.
-assert.match(css, /nav button\[data-dsh-panel-emoji\] \[class\*="panelGlyph"\] svg/, 'эмодзи-иконки левой панели на месте')
+// Cloud-иконки и hover/focus не сломаны: правила на месте.
+assert.match(css, /\[class\*="panelGlyph"\]\.dsh-polish-panel-icon svg/, 'cloud-иконки левой панели на месте')
 assert.match(css, /button:not\(:disabled\):not\(\[aria-disabled='true'\]\):not\(\[data-dsh-polish-button\]\)/, 'общий hover кнопок не сломан')
 
 // После всех перезагрузок возвращаем окно и состояние первого теста.
@@ -2380,6 +2448,12 @@ console.log(
 )
 console.log(
   '  страховка:',
-  'main без строки sidebar.panellist → своя строка с эмодзи-иконкой (🐳/🌐/🧩, 16/18 px); без дублей, снимается при выключении/выгрузке, настоящая строка вытесняет страховочную',
+  'main без строки sidebar.panellist → своя строка с cloud-иконкой (whale/browser/tile, фон 20×20); без дублей, снимается при выключении/выгрузке, настоящая строка вытесняет страховочную',
 )
-console.log('  эмодзи-иконки:', PANEL_EMOJI_CASES.length, 'меток ru/en, data-dsh-panel-emoji на nav, observer и cleanup')
+console.log(
+  '  cloud-иконки:',
+  PANEL_GLYPH_CASES.length,
+  'меток ru/en →',
+  PANEL_GLYPH_IDS.length,
+  'глифов 20×20 (data-URI, #6EE2FF→#4882FF), tile для незнакомых, observer и cleanup',
+)

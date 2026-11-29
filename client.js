@@ -45,30 +45,27 @@ window.__ModuleLoader__.load({
       '</svg>'
 
     /**
-     * Известные плагины с панелями в левом меню: привычные эмодзи для
-     * настроек и меню «Ещё». Сам список панелей больше не захардкожен — он
-     * строится из слота `sidebar.panellist` (`ctx.slots.entriesOfSlot`),
-     * поэтому новый плагин появляется в карточке «Панели в левом меню» сам,
-     * без правки кода. `dsh-polish` чужих панелей не создаёт: он хранит
-     * состояние видимости и закрепления и сообщает об изменениях событием
-     * `dsh-polish:panels-changed`.
+     * Известные плагины с панелями в левом меню: порядок в списке «Панели» и
+     * в меню «Ещё». Сам список панелей больше не захардкожен — он строится из
+     * слота `sidebar.panellist` (`ctx.slots.entriesOfSlot`), поэтому новый
+     * плагин появляется в карточке «Панели в левом меню» сам, без правки кода.
+     * `dsh-polish` чужих панелей не создаёт: он хранит состояние видимости и
+     * закрепления и сообщает об изменениях событием `dsh-polish:panels-changed`.
      */
     const SHORTCUT_META = [
-      { id: 'cards', emoji: '🧩', order: 20 },
-      { id: 'compact', emoji: '🗜️', order: 21 },
-      { id: 'review', emoji: '📝', order: 22 },
-      { id: 'notify', emoji: '🔔', order: 23 },
-      { id: 'team', emoji: '👥', order: 24 },
-      { id: 'vault', emoji: '🔑', order: 25 },
-      { id: 'pyrus', emoji: '📋', order: 26 },
-      { id: 'inbox', emoji: '📥', order: 27 },
-      { id: 'polish', emoji: '🎨', order: 28 },
-      { id: 'whale', emoji: '🐳', order: 29 },
-      { id: 'browser', emoji: '🌐', order: 30 },
+      { id: 'cards', order: 20 },
+      { id: 'compact', order: 21 },
+      { id: 'review', order: 22 },
+      { id: 'notify', order: 23 },
+      { id: 'team', order: 24 },
+      { id: 'vault', order: 25 },
+      { id: 'pyrus', order: 26 },
+      { id: 'inbox', order: 27 },
+      { id: 'polish', order: 28 },
+      { id: 'whale', order: 29 },
+      { id: 'browser', order: 30 },
     ]
     const SHORTCUT_META_BY_ID = new Map(SHORTCUT_META.map((plugin) => [plugin.id, plugin]))
-    // Эмодзи незнакомой панели, пока для её подписи нет своей метки в карте.
-    const DEFAULT_PANEL_EMOJI = '🧩'
     // Префикс ключа main-панели и id строки: `plugin-cards`, `plugin-review`, …
     const SHORTCUT_PREFIX = 'plugin-'
     // Слот, в который плагины регистрируют строки левой панели.
@@ -83,56 +80,184 @@ window.__ModuleLoader__.load({
     const PANELS_CHANGED_EVENT = 'dsh-polish:panels-changed'
 
     /**
-     * Цветные эмодзи вместо одноцветных SVG во всей левой панели. Хост рисует
-     * строку как `button.panelRow[aria-label] > span.panelGlyph > svg`, где
-     * подпись — локализованное название панели. Ищем кнопку по aria-label,
-     * ставим ей `data-dsh-panel-emoji`, а CSS скрывает svg и рисует эмодзи
-     * через `::before`. Ключи карты — aria-label без регистра и лишних пробелов.
+     * Единые cloud-мини-иконки левой панели вместо одноцветных SVG хоста и
+     * прежних эмодзи. Хост рисует строку как
+     * `button.panelRow[aria-label] > span.panelGlyph > svg`, где подпись —
+     * локализованное название панели. Ищем кнопку по aria-label, ставим на
+     * `span.panelGlyph` класс `dsh-polish-panel-icon` и `data-dsh-polish-glyph`,
+     * CSS скрывает штатный svg и рисует data-URI background 20×20; на кнопке
+     * остаётся маркер `data-dsh-polish-panel-icon` — по нему оформление
+     * снимается при выключении. Ключи карты — aria-label без регистра и
+     * лишних пробелов.
      */
-    const PANEL_EMOJI_ATTR = 'data-dsh-panel-emoji'
-    const PANEL_EMOJI_BY_LABEL = {
-      плагины: '🧩',
-      plugins: '🧩',
-      календарь: '📅',
-      calendar: '📅',
-      расходы: '💰',
-      expenses: '💰',
-      'синхронизация сессий': '🔄',
-      'session sync': '🔄',
-      'sessions sync': '🔄',
-      'session synchronization': '🔄',
-      'задачи автоматизации': '⏰',
-      'automation tasks': '⏰',
-      карточки: '🧩',
-      cards: '🧩',
-      'сжатие диалога': '🗜️',
-      'dialog compaction': '🗜️',
-      'dialog compression': '🗜️',
-      'ревью изменений': '🔍',
-      'changes review': '🔍',
-      'review changes': '🔍',
-      уведомления: '🔔',
-      notifications: '🔔',
-      команда: '👥',
-      team: '👥',
-      сейф: '🔑',
-      vault: '🔑',
-      'pyrus: мои задачи': '📋',
-      'pyrus: my tasks': '📋',
-      pyrus: '📋',
-      входящие: '📥',
-      inbox: '📥',
-      'оформление интерфейса': '🎨',
-      appearance: '🎨',
-      'interface polish': '🎨',
-      'кит-помощник': '🐳',
-      'whale companion': '🐳',
-      whale: '🐳',
-      'запуск браузера': '🌐',
-      browser: '🌐',
-      'launch browser': '🌐',
-      'agent browser launcher': '🌐',
+    const PANEL_ICON_CLASS = 'dsh-polish-panel-icon'
+    // id глифа на самом span.panelGlyph (по нему CSS выбирает data-URI).
+    const PANEL_GLYPH_ATTR = 'data-dsh-polish-glyph'
+    // Маркер на кнопке панели: признак того, что глиф заменён нашим слоем.
+    const PANEL_BUTTON_ATTR = 'data-dsh-polish-panel-icon'
+    // Нейтральный глиф-«плитка» для панели, которой нет в карте меток.
+    const DEFAULT_PANEL_GLYPH = 'tile'
+    // aria-label панели → id глифа. Порядок и семантика как у 48×48 icon.svg.
+    const PANEL_GLYPH_BY_LABEL = {
+      плагины: 'plugins',
+      plugins: 'plugins',
+      календарь: 'calendar',
+      calendar: 'calendar',
+      расходы: 'expenses',
+      expenses: 'expenses',
+      'синхронизация сессий': 'sessions',
+      'session sync': 'sessions',
+      'sessions sync': 'sessions',
+      'session synchronization': 'sessions',
+      карточки: 'cards',
+      cards: 'cards',
+      'сжатие диалога': 'compact',
+      'dialog compaction': 'compact',
+      'dialog compression': 'compact',
+      'ревью изменений': 'review',
+      'changes review': 'review',
+      'review changes': 'review',
+      уведомления: 'notify',
+      notifications: 'notify',
+      команда: 'team',
+      team: 'team',
+      сейф: 'vault',
+      vault: 'vault',
+      'pyrus: мои задачи': 'pyrus',
+      'pyrus: my tasks': 'pyrus',
+      pyrus: 'pyrus',
+      входящие: 'inbox',
+      inbox: 'inbox',
+      'оформление интерфейса': 'polish',
+      appearance: 'polish',
+      'interface polish': 'polish',
+      'кит-помощник': 'whale',
+      'whale companion': 'whale',
+      whale: 'whale',
+      'запуск браузера': 'browser',
+      browser: 'browser',
+      'launch browser': 'browser',
+      'agent browser launcher': 'browser',
     }
+    // id плагина → глиф: для своей строки и страховочных строк без svg хоста.
+    const PANEL_GLYPH_BY_PLUGIN = {
+      plugins: 'plugins',
+      calendar: 'calendar',
+      expenses: 'expenses',
+      sessions: 'sessions',
+      'sessions-plugin': 'sessions',
+      cards: 'cards',
+      compact: 'compact',
+      review: 'review',
+      notify: 'notify',
+      team: 'team',
+      vault: 'vault',
+      pyrus: 'pyrus',
+      inbox: 'inbox',
+      polish: 'polish',
+      whale: 'whale',
+      'whale-pet': 'whale',
+      browser: 'browser',
+      'browser-launcher': 'browser',
+    }
+    /**
+     * Контурные глифы 24×24 (та же система фигур, что в 48×48 icon.svg):
+     * внутри мини-иконки они вписаны в 20×20 через translate(2.8 2.8)
+     * scale(0.6), белый штрих 2.4. Допустим один акцент — белая заливка
+     * 55 % (как в 48×48 иконках).
+     */
+    const PANEL_GLYPHS = {
+      plugins:
+        '<rect x="3.2" y="3.2" width="6.8" height="6.8" rx="1.9"/>' +
+        '<rect x="14" y="3.2" width="6.8" height="6.8" rx="1.9"/>' +
+        '<rect x="3.2" y="14" width="6.8" height="6.8" rx="1.9"/>' +
+        '<rect x="14" y="14" width="6.8" height="6.8" rx="1.9"/>',
+      calendar:
+        '<rect x="3" y="4.8" width="18" height="14.8" rx="3"/>' +
+        '<path d="M7.6 2.9v3.8M16.4 2.9v3.8M3 9.9h18"/>' +
+        '<circle cx="12" cy="15" r="1.9" fill="#FFFFFF" stroke="none" opacity="0.55"/>',
+      expenses:
+        '<path d="M3 7.1h14.4a3.6 3.6 0 0 1 3.6 3.6v7a3.6 3.6 0 0 1-3.6 3.6H6.6A3.6 3.6 0 0 1 3 17.7V7.1z"/>' +
+        '<path d="M3 6.4a2.6 2.6 0 0 1 2.6-2.6h8.8"/>' +
+        '<circle cx="16.9" cy="14.1" r="1.9" fill="#FFFFFF" stroke="none" opacity="0.55"/>',
+      sessions:
+        '<path d="M7.6 17.8A4.2 4.2 0 1 1 8.61 9.52A4.42 4.42 0 0 1 17.42 10.21A3.8 3.8 0 1 1 17.6 17.8Z" fill="#FFFFFF" fill-opacity="0.55"/>',
+      cards:
+        '<rect x="3" y="4.2" width="18" height="15.6" rx="3"/>' +
+        '<path d="M7 9.4h10M7 13h5.4"/>' +
+        '<rect x="13.4" y="12.4" width="4" height="4" rx="1.2" fill="#FFFFFF" stroke="none" opacity="0.55"/>',
+      compact:
+        '<path d="M12 3.2v5.4M9.4 6.2L12 8.8l2.6-2.6"/>' +
+        '<path d="M12 20.8v-5.4M9.4 17.8L12 15.2l2.6 2.6"/>' +
+        '<path d="M4.4 12h15.2"/>',
+      review:
+        '<path d="M6 3.3h8.4L19 7.9v12.8H6z"/>' +
+        '<path d="M14.4 3.3v4.6H19"/>' +
+        '<path d="M9 14.6l2.2 2.2 4.2-4.5"/>',
+      notify:
+        '<path d="M6.3 10.4a5.7 5.7 0 0 1 11.4 0v4.3l2.1 3H4.2l2.1-3z"/>' +
+        '<path d="M9.9 19.7a2.3 2.3 0 0 0 4.2 0"/>' +
+        '<circle cx="12" cy="10.2" r="1.8" fill="#FFFFFF" stroke="none" opacity="0.55"/>',
+      team:
+        '<circle cx="8.7" cy="9" r="2.9" fill="#FFFFFF" stroke="none" opacity="0.55"/>' +
+        '<circle cx="16" cy="9" r="2.9"/>' +
+        '<path d="M3.4 19.4c0-3 2.4-5.1 5.3-5.1s5.3 2.1 5.3 5.1M15.4 14.6c2.7.2 4.7 2.1 4.7 4.8"/>',
+      vault:
+        '<rect x="5.4" y="10.6" width="13.2" height="9.4" rx="2.6"/>' +
+        '<path d="M8.8 10.6V8a3.2 3.2 0 1 1 6.4 0v2.6"/>' +
+        '<circle cx="12" cy="14.9" r="1.5" fill="#FFFFFF" stroke="none" opacity="0.55"/>',
+      pyrus:
+        '<path d="M21 3.4L3.4 10.6l7 2.9L13 20.9z"/>' +
+        '<path d="M21 3.4L10.4 13.5"/>',
+      inbox:
+        '<path d="M3.4 13.2v4.4a2.4 2.4 0 0 0 2.4 2.4h12.4a2.4 2.4 0 0 0 2.4-2.4v-4.4"/>' +
+        '<path d="M3.4 13.2h4.8l1.4 2.4h4.8l1.4-2.4h4.8l-1.9-7.3a2.2 2.2 0 0 0-2.1-1.6H7.4a2.2 2.2 0 0 0-2.1 1.6z"/>',
+      polish:
+        '<path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' +
+        '<path d="M12.5 20.5h9"/>',
+      whale:
+        '<path d="M3.5 14.4c0-4 3.2-7.2 7.2-7.2 3.4 0 6.3 2.4 7.1 5.6 1.2-.4 2.2-1.3 2.8-2.5.4 3.2-1.9 6.1-5.1 6.8-.9.2-1.9.3-2.9.3H7.6l-1.8 2.3-.8-3.2c-.9-.4-1.5-1.2-1.5-2.1z"/>' +
+        '<circle cx="14.2" cy="10.8" r="1.1" fill="#FFFFFF" stroke="none" opacity="0.55"/>',
+      browser:
+        '<rect x="3" y="4.4" width="18" height="15.2" rx="3"/>' +
+        '<path d="M3 9.4h18"/>' +
+        '<path d="M10.3 16.2l4.2-4.2M10.5 12h4v4"/>',
+      tile:
+        '<rect x="3.4" y="3.4" width="17.2" height="17.2" rx="4.4"/>' +
+        '<rect x="9.2" y="9.2" width="5.6" height="5.6" rx="1.6" fill="#FFFFFF" stroke="none" opacity="0.55"/>',
+    }
+
+    /** SVG 20×20: облачко-градиент #6EE2FF→#4882FF и белый глиф плагина. */
+    function panelIconSvg(glyphId) {
+      const glyph = Object.hasOwn(PANEL_GLYPHS, glyphId)
+        ? PANEL_GLYPHS[glyphId]
+        : PANEL_GLYPHS[DEFAULT_PANEL_GLYPH]
+      return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" role="img">' +
+        '<defs><linearGradient id="dsh-panel-gradient" x1="0" y1="0" x2="20" y2="20" gradientUnits="userSpaceOnUse">' +
+        '<stop stop-color="#6EE2FF"/><stop offset="1" stop-color="#4882FF"/></linearGradient></defs>' +
+        '<rect width="20" height="20" rx="5" fill="url(#dsh-panel-gradient)"/>' +
+        '<g transform="translate(2.8 2.8) scale(0.6)" fill="none" stroke="#FFFFFF" stroke-width="2.4" ' +
+        'stroke-linecap="round" stroke-linejoin="round">' +
+        glyph +
+        '</g></svg>'
+      )
+    }
+
+    /** data-URI для CSS background-image (символы # и кавычки экранируются). */
+    function panelIconDataUri(glyphId) {
+      return 'data:image/svg+xml,' + encodeURIComponent(panelIconSvg(glyphId))
+    }
+
+    // Правила фона: по одному data-URI на каждый глиф. Один слой стилей, без
+    // inline-стилей — так правила переживают перерисовки и не зависят от CSP.
+    const PANEL_ICON_CSS = Object.keys(PANEL_GLYPHS)
+      .map(
+        (glyphId) =>
+          '.' + PANEL_ICON_CLASS + '[' + PANEL_GLYPH_ATTR + '="' + glyphId + '"] { background-image: url("' +
+          panelIconDataUri(glyphId) + '"); }',
+      )
+      .join('\n')
 
     const en = {
       title: 'Interface polish',
@@ -620,26 +745,35 @@ select option:checked {
   text-justify: inter-word;
 }
 
-/* Левая панель: цветные эмодзи-иконки вместо одноцветных SVG.
-   Атрибут стоит и на кнопке панели, и на её span.panelGlyph: content: attr()
-   в ::before читается с самого глифа, поэтому значение дублируется. */
-nav button[data-dsh-panel-emoji] [class*="panelGlyph"] svg {
-  display: none !important;
-}
-nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
-  content: attr(data-dsh-panel-emoji);
-  font-family: "Segoe UI Emoji", "Noto Color Emoji", "Apple Color Emoji", sans-serif;
-  font-size: 17px;
-  font-style: normal;
-  line-height: 1;
+/* Левая панель: единые cloud-мини-иконки 20×20 вместо одноцветных SVG хоста
+   и прежних эмодзи. Класс и data-атрибут с id глифа ставит JS; фон — data-URI
+   из правил ниже, штатный svg скрыт. Размеры фиксированы: 20 px и в
+   свёрнутой панели тоже, background-size: contain не даёт иконке обрезаться. */
+.dsh-polish-panel-icon {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
 }
-/* Свёрнутая левая панель: иконка чуть крупнее, как у штатных SVG. */
-[class*="collapsed"] nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
-  font-size: 18px;
+[class*="panelGlyph"].dsh-polish-panel-icon svg {
+  display: none !important;
 }
+[class*="collapsed"] [class*="panelGlyph"].dsh-polish-panel-icon {
+  width: 20px;
+  height: 20px;
+  background-size: contain;
+}
+
+/* data-URI фонов по одному на глиф собираются в JS (PANEL_ICON_CSS). */
+${PANEL_ICON_CSS}
 
 /* --- Кнопка «Обновить» в подвале левой панели --------------------------- */
 /* Вид повторяет «Новую сессию» хоста один в один: тот же фон
@@ -1379,7 +1513,6 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
         order,
         label: typeof label === 'string' && label.trim() !== '' ? label.trim() : '',
         known: known !== null,
-        emoji: known !== null ? known.emoji : null,
       }
     }
 
@@ -1479,7 +1612,6 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
         order: meta.order,
         label: '',
         known: true,
-        emoji: meta.emoji,
       }
     }
 
@@ -1528,11 +1660,10 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
       return panel.label !== '' ? panel.label : panel.pluginId
     }
 
-    /** Эмодзи панели: свои — из карты, новые — по подписи или 🧩. */
-    function panelEmojiFor(panel) {
-      if (panel === null || panel === undefined) return DEFAULT_PANEL_EMOJI
-      if (panel.emoji !== null && panel.emoji !== undefined) return panel.emoji
-      return emojiForPanelLabel(panel.label) ?? DEFAULT_PANEL_EMOJI
+    /** Глиф панели для карточки настроек: по id плагина, иначе «плитка». */
+    function panelGlyphFor(panel) {
+      if (panel === null || panel === undefined) return DEFAULT_PANEL_GLYPH
+      return glyphForPluginId(panel.pluginId)
     }
 
     /**
@@ -1603,13 +1734,6 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
       return text.charAt(0).toUpperCase() + text.slice(1)
     }
 
-    /** Эмодзи для страховочной строки: карта плагинов, карта меток или 🧩. */
-    function fallbackPanelEmoji(pluginId) {
-      const meta = SHORTCUT_META_BY_ID.get(pluginId)
-      if (meta !== undefined) return meta.emoji
-      return emojiForPanelLabel(fallbackPanelLabel(pluginId)) ?? DEFAULT_PANEL_EMOJI
-    }
-
     /** Порядок страховочной строки: из карты плагинов, кэша или в конце. */
     function fallbackPanelOrder(pluginId) {
       const meta = SHORTCUT_META_BY_ID.get(pluginId)
@@ -1619,28 +1743,30 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
       return 200
     }
 
-    /** Эмодзи-иконка строки: размер запрашивает хост (16/18 px). */
-    function emojiPanelIcon(emoji) {
-      return function EmojiPanelIcon(props) {
-        const requested = Number(props?.size)
-        const size = Number.isFinite(requested) && requested > 0 ? requested : 16
-        return h(
-          'span',
-          {
-            'data-dsh-polish-icon': 'fallback',
-            'aria-hidden': true,
-            style: {
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: size,
-              height: size,
-              fontSize: size,
-              lineHeight: 1,
-            },
-          },
-          emoji,
-        )
+    /** Глиф плагина по id: `dsh-` в id не мешает, незнакомый — «плитка». */
+    function glyphForPluginId(pluginId) {
+      const id = String(pluginId ?? '')
+      if (Object.hasOwn(PANEL_GLYPH_BY_PLUGIN, id)) return PANEL_GLYPH_BY_PLUGIN[id]
+      if (id.startsWith('dsh-') && Object.hasOwn(PANEL_GLYPH_BY_PLUGIN, id.slice(4))) {
+        return PANEL_GLYPH_BY_PLUGIN[id.slice(4)]
+      }
+      return DEFAULT_PANEL_GLYPH
+    }
+
+    /** Мини-иконка панели: span с классом и id глифа; фон рисует CSS 20×20. */
+    function panelIconNode(glyphId, marker) {
+      return h('span', {
+        className: PANEL_ICON_CLASS,
+        'data-dsh-polish-glyph': Object.hasOwn(PANEL_GLYPHS, glyphId) ? glyphId : DEFAULT_PANEL_GLYPH,
+        'data-dsh-polish-icon': marker,
+        'aria-hidden': true,
+      })
+    }
+
+    /** Компонент иконки строки левой панели; размер задаёт CSS (20×20). */
+    function panelIconComponent(glyphId, marker) {
+      return function PanelIcon() {
+        return panelIconNode(glyphId, marker)
       }
     }
 
@@ -1673,7 +1799,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
         label,
         locale: NS,
       }
-      const icon = emojiPanelIcon(fallbackPanelEmoji(pluginId))
+      const icon = panelIconComponent(glyphForPluginId(pluginId), 'fallback')
       let dispose = null
       try {
         dispose = ctx.slots.inject(SIDEBAR_PANELLIST_SLOT, () => ctx.slots.register(options, icon))
@@ -2099,10 +2225,10 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
       }
     }
 
-    /* --- Цветные эмодзи-иконки левой панели --------------------------------- */
+    /* --- Единые cloud-иконки левой панели ---------------------------------- */
 
     /** Ключ карты меток: без регистра, лишних пробелов и неразрывных пробелов. */
-    function panelEmojiKey(label) {
+    function panelGlyphKey(label) {
       return String(label ?? '')
         .replace(/[\u00a0\u2007\u202f]/g, ' ')
         .replace(/\s+/g, ' ')
@@ -2110,11 +2236,12 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
         .toLowerCase()
     }
 
-    /** Эмодзи для aria-label панели или null, если метка не наша. */
-    function emojiForPanelLabel(label) {
-      const key = panelEmojiKey(label)
+    /** id глифа для aria-label панели; null — только для пустой метки. */
+    function glyphForPanelLabel(label) {
+      const key = panelGlyphKey(label)
       if (key === '') return null
-      return Object.hasOwn(PANEL_EMOJI_BY_LABEL, key) ? PANEL_EMOJI_BY_LABEL[key] : null
+      // Незнакомая метка получает нейтральную «плитку», а не эмодзи.
+      return Object.hasOwn(PANEL_GLYPH_BY_LABEL, key) ? PANEL_GLYPH_BY_LABEL[key] : DEFAULT_PANEL_GLYPH
     }
 
     function isElementNode(node) {
@@ -2162,27 +2289,70 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
       return false
     }
 
+    /** Добавить класс глифа, сохранив хешированные классы хоста. */
+    function addPanelIconClass(glyph) {
+      if (glyph === null || glyph === undefined) return
+      const classList = glyph.classList
+      if (classList !== null && classList !== undefined && typeof classList.add === 'function') {
+        try {
+          classList.add(PANEL_ICON_CLASS)
+          return
+        } catch {
+          // ниже строка классов
+        }
+      }
+      const tokens = String(glyph.className ?? '').split(/\s+/).filter(Boolean)
+      if (!tokens.includes(PANEL_ICON_CLASS)) glyph.className = [...tokens, PANEL_ICON_CLASS].join(' ')
+    }
+
+    /** Убрать только наш класс глифа, чужие классы хоста не трогать. */
+    function removePanelIconClass(glyph) {
+      if (glyph === null || glyph === undefined) return
+      const classList = glyph.classList
+      if (classList !== null && classList !== undefined && typeof classList.remove === 'function') {
+        try {
+          classList.remove(PANEL_ICON_CLASS)
+          return
+        } catch {
+          // ниже строка классов
+        }
+      }
+      glyph.className = String(glyph.className ?? '')
+        .split(/\s+/)
+        .filter((token) => token !== '' && token !== PANEL_ICON_CLASS)
+        .join(' ')
+    }
+
+    /** Снять с глифа id и класс: возвращается штатный svg хоста. */
+    function unmarkPanelGlyph(glyph) {
+      if (glyph === null || glyph === undefined) return
+      if (typeof glyph.removeAttribute === 'function') glyph.removeAttribute(PANEL_GLYPH_ATTR)
+      removePanelIconClass(glyph)
+    }
+
     /**
-     * Пометка одной кнопки левой панели. Возвращает true, если эмодзи стоит.
-     * aria-label и обработчики не трогаем: только data-атрибуты.
+     * Пометка одной кнопки левой панели: класс и id глифа на span.panelGlyph,
+     * маркер на кнопке. aria-label и обработчики не трогаем.
      */
     function markPanelButton(button) {
       if (!isElementNode(button) || tagOf(button) !== 'BUTTON') return false
-      const emoji = emojiForPanelLabel(typeof button.getAttribute === 'function' ? button.getAttribute('aria-label') : null)
+      const label = typeof button.getAttribute === 'function' ? button.getAttribute('aria-label') : null
+      const glyphId = glyphForPanelLabel(label)
       const glyph = panelGlyphOf(button)
-      const eligible = emoji !== null && glyph !== null && hasSvgGlyph(glyph) && !hasOwnText(glyph)
+      const eligible = glyphId !== null && glyph !== null && hasSvgGlyph(glyph) && !hasOwnText(glyph)
       if (!eligible) {
-        if (button.getAttribute?.(PANEL_EMOJI_ATTR) !== null && button.getAttribute?.(PANEL_EMOJI_ATTR) !== undefined) {
-          button.removeAttribute(PANEL_EMOJI_ATTR)
+        if (typeof button.getAttribute === 'function' && button.getAttribute(PANEL_BUTTON_ATTR) !== null) {
+          button.removeAttribute(PANEL_BUTTON_ATTR)
         }
-        if (glyph !== null && glyph.getAttribute?.(PANEL_EMOJI_ATTR) !== null) {
-          glyph.removeAttribute(PANEL_EMOJI_ATTR)
+        // Глиф мог быть помечен раньше (сменили язык, перерисовали svg) — снимаем.
+        if (glyph !== null && typeof glyph.getAttribute === 'function' && glyph.getAttribute(PANEL_GLYPH_ATTR) !== null) {
+          unmarkPanelGlyph(glyph)
         }
         return false
       }
-      if (button.getAttribute?.(PANEL_EMOJI_ATTR) !== emoji) button.setAttribute(PANEL_EMOJI_ATTR, emoji)
-      // content: attr() в ::before читает атрибут с самого span.panelGlyph.
-      if (glyph.getAttribute?.(PANEL_EMOJI_ATTR) !== emoji) glyph.setAttribute(PANEL_EMOJI_ATTR, emoji)
+      if (button.getAttribute?.(PANEL_BUTTON_ATTR) !== glyphId) button.setAttribute(PANEL_BUTTON_ATTR, glyphId)
+      if (glyph.getAttribute?.(PANEL_GLYPH_ATTR) !== glyphId) glyph.setAttribute(PANEL_GLYPH_ATTR, glyphId)
+      addPanelIconClass(glyph)
       return true
     }
 
@@ -2201,10 +2371,13 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
       }
     }
 
-    function clearPanelEmoji() {
+    /** Выключение оформления: снять классы/фон и вернуть штатные svg. */
+    function clearPanelIcons() {
       try {
-        for (const element of Array.from(document.querySelectorAll('[' + PANEL_EMOJI_ATTR + ']'))) {
-          if (typeof element.removeAttribute === 'function') element.removeAttribute(PANEL_EMOJI_ATTR)
+        for (const button of panelButtonsOf(null)) {
+          if (typeof button.getAttribute !== 'function' || button.getAttribute(PANEL_BUTTON_ATTR) === null) continue
+          button.removeAttribute(PANEL_BUTTON_ATTR)
+          unmarkPanelGlyph(panelGlyphOf(button))
         }
       } catch {
         // вне браузера снимать нечего
@@ -2215,13 +2388,13 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
      * Глобальный эффект: одна MutationObserver на левую панель (или на body,
      * пока панели нет — плагин грузится на старте приложения), первичный
      * проход и повторная пометка после перерисовок и смены языка. При
-     * выключении оформления атрибуты снимаются, observer отключается.
+     * выключении оформления классы и фон снимаются, observer отключается.
      */
-    function applyPanelEmoji(ctx) {
+    function applyPanelIcons(ctx) {
       try {
         ctx.effect(() => {
           if (!isEnabled()) {
-            clearPanelEmoji()
+            clearPanelIcons()
             return () => {}
           }
           let observer = null
@@ -2269,11 +2442,11 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
             }
             observer = null
             observed = null
-            clearPanelEmoji()
+            clearPanelIcons()
           }
-        }, 'dsh-polish: panel emoji')
+        }, 'dsh-polish: panel icons')
       } catch (error) {
-        console.error('[dsh-polish] эмодзи-иконки левой панели недоступны:', error)
+        console.error('[dsh-polish] cloud-иконки левой панели недоступны:', error)
       }
     }
 
@@ -2750,7 +2923,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
                 const visible = state.visible.includes(panel.pluginId)
                 const pinned = state.pinned.includes(panel.pluginId)
                 const name = panelTitle(panel)
-                const emoji = panelEmojiFor(panel)
+                const glyphId = panelGlyphFor(panel)
                 return h(
                   'div',
                   {
@@ -2765,7 +2938,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
                       toggle(panel.pluginId, !visible)
                     },
                   },
-                  h('span', { 'aria-hidden': true, style: { flex: 'none', fontSize: 15, lineHeight: 1 } }, emoji),
+                  panelIconNode(glyphId, 'settings'),
                   h(
                     'span',
                     { style: S.panellistLabel, title: name, 'data-dsh-polish-panel-name': panel.pluginId },
@@ -3282,27 +3455,9 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
     // Disposer зарегистрированной строки sidebar.panellist (null — строки нет).
     let polishSidebarDispose = null
 
-    /** Иконка своей строки: 🎨 в размер, который просит хост (16/18 px). */
-    function PolishPanelIcon(props) {
-      const requested = Number(props?.size)
-      const size = Number.isFinite(requested) && requested > 0 ? requested : 16
-      return h(
-        'span',
-        {
-          'data-dsh-polish-icon': 'polish',
-          'aria-hidden': true,
-          style: {
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: size,
-            height: size,
-            fontSize: Math.round(size * 0.95),
-            lineHeight: 1,
-          },
-        },
-        '🎨',
-      )
+    /** Иконка своей строки: cloud-мини-иконка 20×20, как у остальных панелей. */
+    function PolishPanelIcon() {
+      return panelIconNode('polish', 'polish')
     }
 
     /** Своя main-панель: страница настроек «Оформления». Регистрируется всегда. */
@@ -3845,8 +4000,8 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
         console.error('[dsh-polish] секция страницы недоступна:', error)
       }
 
-      // Цветные эмодзи вместо одноцветных SVG у всех панелей левой панели.
-      applyPanelEmoji(ctx)
+      // Единые cloud-иконки вместо одноцветных SVG и прежних эмодзи.
+      applyPanelIcons(ctx)
 
       // Список панелей в настройках — проекция слота `sidebar.panellist`:
       // новые плагины появляются в карточке «Панели в левом меню» сами.
