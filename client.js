@@ -766,6 +766,14 @@ select option:checked {
 [class*="panelGlyph"].dsh-polish-panel-icon svg {
   display: none !important;
 }
+[class*="panelGlyph"].dsh-polish-panel-icon > * {
+  display: none !important;
+}
+[class*="panelGlyph"].dsh-polish-panel-icon {
+  font-size: 0 !important;
+  color: transparent !important;
+  overflow: hidden;
+}
 [class*="collapsed"] [class*="panelGlyph"].dsh-polish-panel-icon {
   width: 20px;
   height: 20px;
@@ -2339,7 +2347,9 @@ ${PANEL_ICON_CSS}
       const label = typeof button.getAttribute === 'function' ? button.getAttribute('aria-label') : null
       const glyphId = glyphForPanelLabel(label)
       const glyph = panelGlyphOf(button)
-      const eligible = glyphId !== null && glyph !== null && hasSvgGlyph(glyph) && !hasOwnText(glyph)
+      // Эмодзи-иконки плагинов — это собственный текст в глифе: их тоже заменяем
+      // облачным фоном, скрывая текст/лишние точки CSS-правилами ниже.
+      const eligible = glyphId !== null && glyph !== null && (hasSvgGlyph(glyph) || hasOwnText(glyph))
       if (!eligible) {
         if (typeof button.getAttribute === 'function' && button.getAttribute(PANEL_BUTTON_ATTR) !== null) {
           button.removeAttribute(PANEL_BUTTON_ATTR)
