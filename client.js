@@ -208,6 +208,14 @@ window.__ModuleLoader__.load({
       panelsVisibleCount: 'enabled: {count} of {total}',
       panelsVisibilityHint: 'Turn the switch off — the row disappears from both the left sidebar and the “More” menu. Turn it back on — the plugin returns to “More”, where it can be pinned.',
       shortcutHint: 'A panel never disappears for good: unpinned ones wait in the “More” menu, where the “Pin” button brings them back to the left sidebar.',
+      panelRowHint: 'Click the row — show or hide the panel in the left sidebar',
+      appearanceHintTitle: 'Turns the shared hover/focus layer on or off for all plugins',
+      titleCheckHealth: 'Check the environment and show what needs fixing',
+      titleCheckUpdates: 'Check installed plugins for new versions',
+      titleCopyCommands: 'Copy the update commands for all outdated plugins',
+      titleUpdateAll: 'Update all outdated plugins in one go',
+      titleShowJournal: 'Show the last entries of the polish journal',
+      titleFix: 'Fix automatically: {title}',
       'shortcut.cards.title': 'Cards',
       'shortcut.compact.title': 'Dialog compression',
       'shortcut.review.title': 'Review changes',
@@ -294,6 +302,14 @@ window.__ModuleLoader__.load({
       panelsVisibleCount: 'включено: {count} из {total}',
       panelsVisibilityHint: 'Выключите переключатель — строка исчезнет и из левой панели, и из меню «Ещё». Включите обратно — плагин снова появится в «Ещё», откуда его можно закрепить.',
       shortcutHint: 'Панель не пропадает насовсем: откреплённые ждут в меню «Ещё», откуда кнопка «Закрепить» возвращает их в левое меню.',
+      panelRowHint: 'Клик по строке — показать или скрыть панель в левом меню',
+      appearanceHintTitle: 'Включает общий слой подсветки наведения и фокуса для всех плагинов',
+      titleCheckHealth: 'Проверить окружение и показать, что требует исправления',
+      titleCheckUpdates: 'Проверить установленные плагины на новые версии',
+      titleCopyCommands: 'Скопировать команды обновления для отставших плагинов',
+      titleUpdateAll: 'Обновить все отставшие плагины разом',
+      titleShowJournal: 'Показать последние записи журнала оформления',
+      titleFix: 'Исправить автоматически: {title}',
       'shortcut.cards.title': 'Карточки',
       'shortcut.compact.title': 'Сжатие диалога',
       'shortcut.review.title': 'Ревью изменений',
@@ -848,6 +864,13 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
     const ACCENT = 'var(--dsw-alias-brand-primary)'
     const OK_COLOR = 'var(--dsw-alias-state-success-primary)'
     const BAD_COLOR = 'var(--dsw-alias-state-error-primary)'
+    // Текст статусов в светлой теме: чистые #22c55e / #f59e0b / #ec1313 на белом
+    // дают 2.1–4.5:1. Смесь с label-primary — тот же смысл, но читаемо (≥4.5:1);
+    // в тёмной теме смесь уходит в светлый оттенок и тоже читается.
+    const readable = (color, percent) => 'color-mix(in srgb, ' + color + ' ' + percent + '%, var(--dsw-alias-label-primary))'
+    const OK_TEXT = readable(OK_COLOR, 55)
+    const WARN_TEXT = readable('var(--dsw-alias-state-warn-primary)', 55)
+    const BAD_TEXT = readable(BAD_COLOR, 88)
 
     /**
      * Статус-чип — та же система, что кнопки (спека v2): height 32, радиус 10,
@@ -879,17 +902,17 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
       ok: {
         border: '1px solid color-mix(in srgb, ' + OK_COLOR + ' 55%, transparent)',
         background: 'color-mix(in srgb, ' + OK_COLOR + ' 16%, transparent)',
-        color: OK_COLOR,
+        color: OK_TEXT,
       },
       warn: {
         border: '1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, transparent)',
         background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent)',
-        color: 'var(--dsw-alias-state-warn-primary)',
+        color: WARN_TEXT,
       },
       error: {
         border: '1px solid color-mix(in srgb, ' + BAD_COLOR + ' 55%, transparent)',
         background: 'color-mix(in srgb, ' + BAD_COLOR + ' 16%, transparent)',
-        color: BAD_COLOR,
+        color: BAD_TEXT,
       },
       muted: {
         border: '1px solid var(--dsw-alias-border-l2)',
@@ -946,6 +969,9 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
         WebkitLineClamp: 2,
         WebkitBoxOrient: 'vertical',
         overflow: 'hidden',
+        textAlign: 'justify',
+        hyphens: 'auto',
+        textJustify: 'inter-word',
       },
       actions: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
       refresh: {
@@ -990,7 +1016,16 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
         color: 'var(--dsw-alias-label-primary)',
       },
       stripe: { flex: 'none', width: 3, height: 14, borderRadius: 2, background: ACCENT },
-      hint: { margin: 0, fontSize: 12, lineHeight: 1.5, color: 'var(--dsw-alias-label-tertiary)' },
+      hint: {
+        margin: 0,
+        fontSize: 12,
+        lineHeight: 1.5,
+        // label-tertiary (#81858c) на белом — 3.7:1; secondary читается (5.7:1).
+        color: 'var(--dsw-alias-label-secondary)',
+        textAlign: 'justify',
+        hyphens: 'auto',
+        textJustify: 'inter-word',
+      },
       text: {
         margin: 0,
         fontSize: 12.5,
@@ -1021,7 +1056,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
         width: 16,
         textAlign: 'center',
         fontWeight: 700,
-        color: ok ? OK_COLOR : BAD_COLOR,
+        color: ok ? OK_TEXT : BAD_TEXT,
       }),
       primary: {
         boxSizing: 'border-box',
@@ -1081,7 +1116,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
         color: 'var(--dsw-alias-label-primary)',
         cursor: 'pointer',
       },
-      error: { margin: 0, fontSize: 12, lineHeight: 1.5, color: BAD_COLOR },
+      error: { margin: 0, fontSize: 12, lineHeight: 1.5, color: BAD_TEXT },
       panellistActions: {
         display: 'flex',
         flexDirection: 'column',
@@ -2625,7 +2660,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
     }
 
     /** Маленькая secondary-кнопка внутри карточек. */
-    function smallButton(label, onClick, disabled) {
+    function smallButton(label, onClick, disabled, title) {
       return h(
         'button',
         {
@@ -2633,6 +2668,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
           style: S.secondary,
           disabled: disabled === true,
           'data-dsh-polish-button': 'secondary',
+          title: typeof title === 'string' && title !== '' ? title : undefined,
           onClick,
         },
         label,
@@ -2721,6 +2757,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
                     key: panel.pluginId,
                     style: S.panelToggleRow,
                     'data-dsh-polish-panel-row': panel.pluginId,
+                    title: t('panelRowHint'),
                     // Вся строка — цель клика: наведение подсвечивает её фон,
                     // клик в любом месте (кроме самого флажка) переключает панель.
                     onClick: (event) => {
@@ -2929,15 +2966,15 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
       const actions = h(
         'div',
         { style: S.row },
-        smallButton(busy ? t('checking') : t('check'), () => void load(), busy),
+        smallButton(busy ? t('checking') : t('check'), () => void load(), busy, t('titleCheckUpdates')),
         rows !== null
           ? chipNode(
               behind.length === 0 ? t('allCurrent') : fmt(t('available'), { count: behind.length }),
               behind.length === 0 ? 'ok' : 'warn',
             )
           : null,
-        behind.length > 0 ? smallButton(t('copyCommands'), copyCommands, false) : null,
-        behind.length > 0 ? smallButton(t('updateAll'), () => void updateAll(), false) : null,
+        behind.length > 0 ? smallButton(t('copyCommands'), copyCommands, false, t('titleCopyCommands')) : null,
+        behind.length > 0 ? smallButton(t('updateAll'), () => void updateAll(), false, t('titleUpdateAll')) : null,
       )
 
       return cardSection(
@@ -2999,7 +3036,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
       return cardSection(
         'journal',
         t('journalTitle'),
-        h('div', { style: S.row }, smallButton(t('show'), () => void load(), false)),
+        h('div', { style: S.row }, smallButton(t('show'), () => void load(), false, t('titleShowJournal'))),
         rows === null
           ? h('p', { style: S.hint }, t('journalHint'))
           : rows.length === 0
@@ -3016,7 +3053,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
                     h('span', { style: { minWidth: 60, color: 'var(--dsw-alias-label-tertiary)' } }, row.kind ?? ''),
                     h(
                       'span',
-                      { style: { flex: 1, minWidth: 0, color: row.ok === false ? BAD_COLOR : 'var(--dsw-alias-label-primary)' } },
+                      { style: { flex: 1, minWidth: 0, color: row.ok === false ? BAD_TEXT : 'var(--dsw-alias-label-primary)' } },
                       String(row.text ?? ''),
                     ),
                   ),
@@ -3064,7 +3101,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
       const actions = h(
         'div',
         { style: S.row },
-        smallButton(busy ? t('checking') : t('check'), () => void check(), busy),
+        smallButton(busy ? t('checking') : t('check'), () => void check(), busy, t('titleCheckHealth')),
         state !== null
           ? chipNode(
               bad.length === 0 ? t('allOk') : fmt(t('needsAttention'), { count: bad.length }),
@@ -3101,7 +3138,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
                     ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', maxWidth: 260 } }, t(HINT_KEYS[item.fix]))
                     : null,
                   item.ok !== true && (item.fix === 'mcp' || item.fix === 'secrets')
-                    ? smallButton(t('fix'), () => void fix(item.fix), false)
+                    ? smallButton(t('fix'), () => void fix(item.fix), false, fmt(t('titleFix'), { title: item.title }))
                     : null,
                 ),
               ),
@@ -3136,7 +3173,7 @@ nav button[data-dsh-panel-emoji] [class*="panelGlyph"]::before {
         null,
         h(
           'label',
-          { style: S.switchRow },
+          { style: S.switchRow, title: t('appearanceHintTitle') },
           h('input', {
             type: 'checkbox',
             checked: enabled,
