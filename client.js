@@ -34,6 +34,9 @@ window.__ModuleLoader__.load({
     // Событие от хоста: Ctrl+R/F5 отложен, потому что идёт работа.
     const RELOAD_BLOCKED_EVENT = 'dsh-polish:reload-blocked'
     const DESC_OPEN_PREFIX = 'dsh-polish:desc-open:'
+    // Свёрнутые служебные разделы страницы «Оформление»: панели, проверки,
+    // обновления и журнал. Основное состояние и одна кнопка остаются на виду.
+    const MORE_OPEN_KEY = 'dsh-polish:more-open'
     const DESC_FLAG = 'data-dsh-polish-desc'
     const DOC_FLAG = 'data-dsh-polish-doc'
     const DOC_BAR_FLAG = 'data-dsh-polish-doc-bar'
@@ -318,6 +321,12 @@ window.__ModuleLoader__.load({
       'hints.backup': 'Check free space on Yandex Disk and start the sync manually.',
       reloadHint: 'Reload page (Ctrl+R)',
       summary: 'Appearance of all plugins, checks and updates.',
+      moreTitle: 'Advanced',
+      moreHint: 'Panels, environment checks, plugin updates and the journal. They are collapsed so the main state and one action stay on one screen.',
+      healthDetailsTitle: 'Checks and fixes',
+      healthSummaryHint: 'Not checked yet. Press “Check”: the result and the details appear under “Advanced”.',
+      healthSummaryDone: 'Checked.',
+      updatesBehindCTA: 'Update all',
       panelsTitle: 'Panels in the left menu',
       panelsHint: 'The list is collected automatically: panels come from the plugins themselves. Any panel can be pinned — use the pin button in the left sidebar. Unpinned a panel? It stays in the “More” menu — pin it back there.',
       panelsEmpty: 'Panels appear here as soon as plugins register them in the left sidebar.',
@@ -413,6 +422,12 @@ window.__ModuleLoader__.load({
       'hints.backup': 'Проверь свободное место на Яндекс.Диске и запусти синхронизацию вручную.',
       reloadHint: 'Обновить страницу (Ctrl+R)',
       summary: 'Внешний вид всех плагинов, проверки и обновления.',
+      moreTitle: 'Дополнительно',
+      moreHint: 'Панели, проверки окружения, обновления плагинов и журнал. Они свёрнуты, чтобы основное состояние и одно действие оставались на одном экране.',
+      healthDetailsTitle: 'Проверки и исправления',
+      healthSummaryHint: 'Ещё не проверяли. Нажмите «Проверить»: результат появится здесь, подробности — в «Дополнительно».',
+      healthSummaryDone: 'Проверено.',
+      updatesBehindCTA: 'Обновить всё',
       panelsTitle: 'Панели в левом меню',
       panelsHint: 'Список собирается сам: панели приходят из плагинов. Закрепить можно любую панель — кнопкой-булавкой в левой панели. Открепили панель? Она осталась в меню «Ещё» — там её можно закрепить обратно.',
       panelsEmpty: 'Панели появятся, как только плагины зарегистрируют их в левом меню.',
@@ -1363,6 +1378,47 @@ ${PANEL_ICON_CSS}
         whiteSpace: 'nowrap',
         cursor: 'pointer',
       },
+      // «Дополнительно»: свёрнутая группа служебных карточек.
+      acc: {
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+        minWidth: 0,
+        border: '1px solid var(--dsw-alias-border-l2)',
+        borderRadius: 14,
+        background: 'transparent',
+      },
+      accHead: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '8px 10px' },
+      accToggle: {
+        boxSizing: 'border-box',
+        display: 'inline-flex',
+        flex: '1 1 220px',
+        alignItems: 'center',
+        gap: 8,
+        minWidth: 0,
+        minHeight: 32,
+        padding: '0 10px',
+        borderRadius: 10,
+        border: 0,
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-primary)',
+        font: 'inherit',
+        fontSize: 13.5,
+        fontWeight: 600,
+        lineHeight: '20px',
+        textAlign: 'left',
+        cursor: 'pointer',
+      },
+      accChevron: { flex: 'none', width: 14, color: 'var(--dsw-alias-label-tertiary)', fontSize: 12, lineHeight: 1 },
+      accTitle: { minWidth: 0, overflowWrap: 'anywhere' },
+      accBody: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 12,
+        minWidth: 0,
+        padding: '10px 10px 10px',
+        borderTop: '.5px solid var(--dsw-alias-border-l1)',
+      },
     }
 
     /** Скролл страницы: корень ограничивает высоту и прокручивается. */
@@ -1392,6 +1448,13 @@ ${PANEL_ICON_CSS}
       'border-color:color-mix(in srgb, var(--dsw-alias-brand-primary) 35%, transparent) !important}' +
       '[data-dsh-polish-card]{justify-content:flex-start}' +
       '[data-dsh-polish-card] > *:last-child{margin-top:auto}' +
+      // «Дополнительно»: заголовок-кнопка, скрытое тело и мягкое наведение.
+      '[data-dsh-polish-acc-toggle]{transition:color 120ms ease}' +
+      '[data-dsh-polish-acc-toggle]:hover{color:var(--dsw-alias-brand-primary)}' +
+      '[data-dsh-polish-acc-toggle]:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}' +
+      '[data-dsh-polish-acc-body][hidden]{display:none !important}' +
+      '[data-dsh-polish-acc-body] > *{min-width:0}' +
+      '[data-dsh-polish-acc-body]{overscroll-behavior:contain}' +
       '[data-dsh-polish-button="secondary"]:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover) !important}' +
       '[data-dsh-polish-button="pin"]:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover) !important}' +
       '[data-dsh-polish-button="refresh"]:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover) !important}' +
@@ -2873,6 +2936,67 @@ ${PANEL_ICON_CSS}
     }
 
     /**
+     * Свёрнутый раздел второстепенного: заголовок-кнопка, бейдж и тело.
+     * Тело рендерится всегда и скрыто атрибутом `hidden` — так состояние
+     * внутренних карточек, обработчики и тесты не теряются при сворачивании.
+     */
+    function Accordion(props) {
+      const storageKey = typeof props.storageKey === 'string' ? props.storageKey : ''
+      const accId = typeof props.id === 'string' && props.id !== '' ? props.id : 'advanced'
+      const [open, setOpen] = React.useState(() => {
+        if (typeof props.defaultOpen === 'boolean') return props.defaultOpen
+        if (storageKey === '') return false
+        try {
+          return window.localStorage.getItem(storageKey) === '1'
+        } catch {
+          return false
+        }
+      })
+      const toggle = () => {
+        const next = open !== true
+        if (storageKey !== '') {
+          try {
+            window.localStorage.setItem(storageKey, next ? '1' : '0')
+          } catch {
+            // Приватный режим: раздел всё равно раскроется в текущей вкладке.
+          }
+        }
+        setOpen(next)
+      }
+      return h(
+        'section',
+        { style: S.acc, 'data-dsh-polish-acc': accId },
+        h(
+          'div',
+          { style: S.accHead },
+          h(
+            'button',
+            {
+              type: 'button',
+              style: S.accToggle,
+              'data-dsh-polish-button': 'accordion',
+              'aria-expanded': open === true ? 'true' : 'false',
+              title: props.title,
+              onClick: toggle,
+            },
+            h('span', { style: S.accChevron, 'aria-hidden': true }, open === true ? '▾' : '▸'),
+            h('span', { style: S.accTitle }, props.title),
+          ),
+          typeof props.badge === 'string' && props.badge !== ''
+            ? h('span', { style: { ...chipStyle('muted'), flex: '0 0 auto' } }, props.badge)
+            : null,
+        ),
+        h(
+          'div',
+          { style: S.accBody, 'data-dsh-polish-acc-body': accId, hidden: open !== true },
+          // Тело передаётся пропом `body`: так оно одинаково доступно и в
+          // настоящем React, и в headless-рендере тестов.
+          Array.isArray(props.body) ? props.body : props.children,
+        ),
+      )
+    }
+
+    /**
      * Карточка «Панели в левом меню»: список строится из зарегистрированных
      * панелей (`ctx.slots.entriesOfSlot('sidebar.panellist')`) и известных
      * панелей установленных плагинов (по main-слоту), с переключателем
@@ -3107,59 +3231,27 @@ ${PANEL_ICON_CSS}
       )
     }
 
-    function UpdatesBlock() {
-      const t = (key) => translate(key)
-      const [rows, setRows] = React.useState(null)
-      const [busy, setBusy] = React.useState(false)
-      const [note, setNote] = React.useState('')
+    /**
+     * Свёрнутая карточка «Обновления плагинов»: только список версий и
+     * служебные действия. Состояние и загрузка живут на странице — так верхняя
+     * карточка «Состояние» и этот список показывают одни и те же данные.
+     */
+    function UpdatesBlock(props) {
+      const t = props.t ?? ((key) => translate(key))
+      const rows = props.rows
+      const busy = props.busy === true
+      const note = typeof props.note === 'string' ? props.note : ''
+      const behind = Array.isArray(props.behind) ? props.behind : []
+      const onCheck = typeof props.onCheck === 'function' ? props.onCheck : () => {}
+      const copyCommands = typeof props.copyCommands === 'function' ? props.copyCommands : () => {}
+      const updateAll = typeof props.updateAll === 'function' ? props.updateAll : () => {}
 
-      const load = async () => {
-        setBusy(true)
-        try {
-          const response = await fetch(UPDATES_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
-          const data = await response.json()
-          setRows(Array.isArray(data?.rows) ? data.rows : [])
-        } catch {
-          setRows([])
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      const behind = (rows ?? []).filter((row) => row.behind === true)
-
-      const copyCommands = () => {
-        const commands = behind.map((row) => 'dsh plugin --profile desktop add github:' + (row.repo ?? row.name)).join('\n')
-        try {
-          void navigator.clipboard.writeText(commands)
-          setNote(fmt(t('commandsCopied'), { count: behind.length }))
-        } catch {
-          setNote(commands)
-        }
-      }
-
-      const updateAll = async () => {
-        setNote(t('updating'))
-        try {
-          const response = await fetch(UPDATE_ALL_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ apply: true }) })
-          const data = await response.json()
-          setNote(String(data?.message ?? t('allCurrent')))
-          await load()
-        } catch (error) {
-          setNote(fmt(t('fixFailed'), { message: String(error?.message ?? error) }))
-        }
-      }
-
+      // Статус обновлений уже показан на виду в карточке «Состояние», поэтому
+      // в свёрнутой карточке остаются только список версий и действия.
       const actions = h(
         'div',
         { style: S.row },
-        smallButton(busy ? t('checking') : t('check'), () => void load(), busy, t('titleCheckUpdates')),
-        rows !== null
-          ? chipNode(
-              behind.length === 0 ? t('allCurrent') : fmt(t('available'), { count: behind.length }),
-              behind.length === 0 ? 'ok' : 'warn',
-            )
-          : null,
+        smallButton(busy ? t('checking') : t('check'), () => void onCheck(), busy, t('titleCheckUpdates')),
         behind.length > 0 ? smallButton(t('copyCommands'), copyCommands, false, t('titleCopyCommands')) : null,
         behind.length > 0 ? smallButton(t('updateAll'), () => void updateAll(), false, t('titleUpdateAll')) : null,
       )
@@ -3284,48 +3376,30 @@ ${PANEL_ICON_CSS}
       )
     }
 
-    /** Экран «Состояние»: проверки окружения и починка того, что исправимо. */
-    function HealthBlock() {
-      const t = (key) => translate(key)
-      const [state, setState] = React.useState(null)
-      const [busy, setBusy] = React.useState(false)
-      const [note, setNote] = React.useState('')
-
-      const check = async () => {
-        setBusy(true)
-        setNote('')
-        try {
-          const response = await fetch(HEALTH_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
-          const data = await response.json()
-          setState(data?.ok === true ? data : { checks: [], message: data?.message ?? t('checkFailed') })
-        } catch (error) {
-          setState({ checks: [], message: String(error?.message ?? error) })
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      const fix = async (action) => {
-        setNote(t('fixing'))
-        try {
-          const response = await fetch(FIX_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) })
-          const data = await response.json()
-          setNote(String(data?.message ?? t('allOk')))
-          await check()
-        } catch (error) {
-          setNote(fmt(t('fixFailed'), { message: String(error?.message ?? error) }))
-        }
-      }
-
+    /**
+     * Карточка «Состояние» на виду: чипы проверки и обновлений, одна primary-
+     * кнопка «Проверить» (проверяет окружение и обновления разом) и
+     * secondary «Обновить всё», когда обновления уже известны.
+     */
+    function HealthCard(props) {
+      const t = props.t ?? ((key) => translate(key))
+      const state = props.state
+      const busy = props.busy === true
+      const note = typeof props.note === 'string' ? props.note : ''
+      const behind = Array.isArray(props.behind) ? props.behind : []
+      const updatesBusy = props.updatesBusy === true
+      const updatesRows = props.updatesRows
       const checks = state?.checks ?? []
       const view = healthView(checks, state?.integrations)
       const bad = view.bad
       const neutral = view.neutral
+      const onCheck = typeof props.onCheck === 'function' ? props.onCheck : () => {}
+      const onUpdateAll = typeof props.onUpdateAll === 'function' ? props.onUpdateAll : () => {}
+      const busyNow = busy || updatesBusy
 
       const actions = h(
         'div',
         { style: S.row },
-        smallButton(busy ? t('checking') : t('check'), () => void check(), busy, t('titleCheckHealth')),
         state !== null
           ? chipNode(
               bad.length > 0
@@ -3334,12 +3408,73 @@ ${PANEL_ICON_CSS}
               bad.length > 0 ? 'warn' : neutral.length > 0 ? 'muted' : 'ok',
             )
           : null,
+        updatesRows !== null
+          ? chipNode(
+              behind.length === 0 ? t('allCurrent') : fmt(t('available'), { count: behind.length }),
+              behind.length === 0 ? 'ok' : 'warn',
+            )
+          : null,
+        h(
+          'button',
+          {
+            type: 'button',
+            style: S.primary,
+            disabled: busyNow,
+            'data-dsh-polish-button': 'primary',
+            'data-dsh-polish-health-check': 'primary',
+            title: t('titleCheckHealth'),
+            onClick: () => void onCheck(),
+          },
+          busyNow ? t('checking') : t('check'),
+        ),
+        behind.length > 0
+          ? h(
+              'button',
+              {
+                type: 'button',
+                style: S.secondary,
+                disabled: updatesBusy,
+                'data-dsh-polish-button': 'secondary',
+                title: t('titleUpdateAll'),
+                onClick: () => void onUpdateAll(),
+              },
+              t('updatesBehindCTA'),
+            )
+          : null,
       )
+
+      const summary = note !== ''
+        ? note
+        : state === null
+          ? t('healthSummaryHint')
+          : typeof state.message === 'string' && state.message !== ''
+            ? state.message
+            : t('healthSummaryDone')
 
       return cardSection(
         'health',
         t('healthTitle'),
         actions,
+        h('p', { style: S.hint, title: t('healthHint') }, summary),
+      )
+    }
+
+    /** Свёрнутая карточка «Проверки и исправления»: строки проверок и починка. */
+    function HealthDetails(props) {
+      const t = props.t ?? ((key) => translate(key))
+      const state = props.state
+      const busy = props.busy === true
+      const note = typeof props.note === 'string' ? props.note : ''
+      const onCheck = typeof props.onCheck === 'function' ? props.onCheck : () => {}
+      const onFix = typeof props.onFix === 'function' ? props.onFix : () => {}
+
+      const checks = state?.checks ?? []
+      const view = healthView(checks, state?.integrations)
+
+      return cardSection(
+        'healthDetails',
+        t('healthDetailsTitle'),
+        h('div', { style: S.row }, smallButton(busy ? t('checking') : t('check'), () => void onCheck(), busy, t('titleCheckHealth'))),
         note !== '' ? h('p', { style: S.hint }, note) : null,
         state !== null && checks.length > 0 && view.steps.total > 0
           ? h(
@@ -3381,7 +3516,7 @@ ${PANEL_ICON_CSS}
                     ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', maxWidth: 260 } }, t(HINT_KEYS[item.fix]))
                     : null,
                   showFix
-                    ? smallButton(t('fix'), () => void fix(item.fix), false, fmt(t('titleFix'), { title: item.title }))
+                    ? smallButton(t('fix'), () => void onFix(item.fix), false, fmt(t('titleFix'), { title: item.title }))
                     : null,
                 )
               }),
@@ -3389,12 +3524,40 @@ ${PANEL_ICON_CSS}
       )
     }
 
-    /** Переключатель оформления: тот же обработчик, что был на странице. */
-    function AppearanceBlock() {
+    /**
+     * Переключатель оформления. Состояние держит страница: чип в шапке и
+     * переключатель показывают одно и то же, без дублирующей подписи.
+     */
+    function AppearanceBlock(props) {
       const t = (key) => translate(key)
-      const [enabled, setEnabled] = React.useState(isEnabled())
+      const enabled = props?.enabled === true
+      const onToggle = typeof props?.onToggle === 'function' ? props.onToggle : () => {}
+      return cardSection(
+        'appearance',
+        t('heading'),
+        null,
+        h(
+          'label',
+          { style: S.switchRow, title: t('appearanceHintTitle') },
+          h('input', {
+            type: 'checkbox',
+            checked: enabled,
+            onChange: (event) => onToggle(event.target.checked),
+          }),
+          h('span', null, t('switchLabel')),
+        ),
+      )
+    }
 
-      const toggle = (next) => {
+    /** Страница плагина: шапка со статусом и «Обновить», основное и «Дополнительно». */
+    function PolishPage() {
+      const t = (key) => translate(key)
+      const [enabled, setEnabled] = React.useState(() => isEnabled())
+      const [health, setHealth] = React.useState({ state: null, busy: false, note: '' })
+      const [updates, setUpdates] = React.useState({ rows: null, busy: false, note: '' })
+
+      /** Тот же обработчик, что был у переключателя: слой и свёрнутые описания. */
+      const toggleAppearance = (next) => {
         setEnabled(next)
         if (next) {
           installStyles()
@@ -3410,28 +3573,69 @@ ${PANEL_ICON_CSS}
         }
       }
 
-      return cardSection(
-        'appearance',
-        t('heading'),
-        null,
-        h(
-          'label',
-          { style: S.switchRow, title: t('appearanceHintTitle') },
-          h('input', {
-            type: 'checkbox',
-            checked: enabled,
-            onChange: (event) => toggle(event.target.checked),
-          }),
-          h('span', null, t('switchLabel')),
-        ),
-        h('p', { style: S.hint }, enabled ? t('on') : t('off')),
-      )
-    }
+      const checkHealth = async () => {
+        setHealth((current) => ({ ...current, busy: true, note: '' }))
+        try {
+          const response = await fetch(HEALTH_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+          const data = await response.json()
+          setHealth({
+            state: data?.ok === true ? data : { checks: [], message: data?.message ?? t('checkFailed') },
+            busy: false,
+            note: '',
+          })
+        } catch (error) {
+          setHealth({ state: { checks: [], message: String(error?.message ?? error) }, busy: false, note: '' })
+        }
+      }
 
-    /** Страница плагина: шапка со статусом и «Обновить», карточки-секции. */
-    function PolishPage() {
-      const t = (key) => translate(key)
-      const enabled = isEnabled()
+      const fixHealth = async (action) => {
+        setHealth((current) => ({ ...current, note: t('fixing') }))
+        try {
+          const response = await fetch(FIX_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) })
+          const data = await response.json()
+          setHealth((current) => ({ ...current, note: String(data?.message ?? t('allOk')) }))
+          await checkHealth()
+        } catch (error) {
+          setHealth((current) => ({ ...current, note: fmt(t('fixFailed'), { message: String(error?.message ?? error) }) }))
+        }
+      }
+
+      const loadUpdates = async () => {
+        setUpdates((current) => ({ ...current, busy: true, note: '' }))
+        try {
+          const response = await fetch(UPDATES_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+          const data = await response.json()
+          setUpdates({ rows: Array.isArray(data?.rows) ? data.rows : [], busy: false, note: '' })
+        } catch {
+          setUpdates({ rows: [], busy: false, note: '' })
+        }
+      }
+
+      /** Одна кнопка «Проверить» на виду: окружение и обновления разом. */
+      const checkAll = async () => {
+        await Promise.all([checkHealth(), loadUpdates()])
+      }
+
+      const updateAll = async () => {
+        setUpdates((current) => ({ ...current, busy: true, note: t('updating') }))
+        try {
+          const response = await fetch(UPDATE_ALL_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ apply: true }) })
+          const data = await response.json()
+          const message = String(data?.message ?? t('allCurrent'))
+          await loadUpdates()
+          setUpdates((current) => ({ ...current, note: message }))
+        } catch (error) {
+          setUpdates((current) => ({ ...current, busy: false, note: fmt(t('fixFailed'), { message: String(error?.message ?? error) }) }))
+        }
+      }
+
+      const behind = (updates.rows ?? []).filter((row) => row.behind === true)
+      const healthBad = health.state === null ? 0 : healthView(health.state.checks ?? [], health.state.integrations).bad.length
+      const advancedBadge = behind.length > 0
+        ? fmt(t('available'), { count: behind.length })
+        : healthBad > 0
+          ? fmt(t('needsAttention'), { count: healthBad })
+          : ''
 
       return h(
         'div',
@@ -3445,7 +3649,7 @@ ${PANEL_ICON_CSS}
             'div',
             { style: S.titles },
             h('h1', { style: S.heading }, t('title')),
-            h('p', { style: S.subtitle }, t('hint')),
+            h('p', { style: S.subtitle, title: t('hint') }, t('summary')),
           ),
           h(
             'div',
@@ -3470,10 +3674,57 @@ ${PANEL_ICON_CSS}
             ),
           ),
         ),
-        h(AppearanceBlock, null),
-        h(PanelsBlock, null),
-        h(HealthBlock, null),
-        h('div', { style: S.grid, 'data-dsh-polish-grid': 'grid' }, h(JournalBlock, null), h(UpdatesBlock, null)),
+        h(AppearanceBlock, { enabled, onToggle: toggleAppearance }),
+        h(HealthCard, {
+          t,
+          state: health.state,
+          busy: health.busy,
+          note: health.note,
+          behind,
+          updatesRows: updates.rows,
+          updatesBusy: updates.busy,
+          onCheck: checkAll,
+          onUpdateAll: updateAll,
+        }),
+        h(Accordion, {
+          id: 'advanced',
+          storageKey: MORE_OPEN_KEY,
+          title: t('moreTitle'),
+          badge: advancedBadge,
+          body: [
+            h('p', { key: 'hint', style: S.hint }, t('moreHint')),
+            h(PanelsBlock, { key: 'panels' }),
+            h(HealthDetails, {
+              key: 'health',
+              t,
+              state: health.state,
+              busy: health.busy,
+              note: health.note,
+              onCheck: checkHealth,
+              onFix: fixHealth,
+            }),
+            h(UpdatesBlock, {
+              key: 'updates',
+              t,
+              rows: updates.rows,
+              behind,
+              busy: updates.busy,
+              note: updates.note,
+              onCheck: loadUpdates,
+              copyCommands: () => {
+                const commands = behind.map((row) => 'dsh plugin --profile desktop add github:' + (row.repo ?? row.name)).join('\n')
+                try {
+                  void navigator.clipboard.writeText(commands)
+                  setUpdates((current) => ({ ...current, note: fmt(t('commandsCopied'), { count: behind.length }) }))
+                } catch {
+                  setUpdates((current) => ({ ...current, note: commands }))
+                }
+              },
+              updateAll: updateAll,
+            }),
+            h(JournalBlock, { key: 'journal' }),
+          ],
+        }),
       )
     }
 

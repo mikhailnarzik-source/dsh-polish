@@ -219,7 +219,9 @@ function textOf(node) {
 function renderMain(react, slots) {
   const slot = slots.find((item) => item.options?.name === 'main')
   assert.ok(slot, 'main-слот не зарегистрирован')
-  return react.render(slot.component({}))
+  // Через expand: так хук-стор привязан к компоненту страницы и состояние
+  // сохраняется между перерисовками (в том числе у новых useState страницы).
+  return react.render(react.createElement(slot.component, {}))
 }
 
 /** Фикстура ровно как ответ хоста, когда соседних плагинов нет. */
@@ -263,8 +265,11 @@ test('рендер «Состояние»: без соседних плагин�
   let tree = renderMain(react, slots)
 
   const healthCard = () => findAll(tree, (element) => element.props?.['data-dsh-polish-card'] === 'health')[0]
+  // Строки проверок живут в свёрнутой карточке «Проверки и исправления».
+  const detailsCard = () => findAll(tree, (element) => element.props?.['data-dsh-polish-card'] === 'healthDetails')[0]
   assert.ok(healthCard() !== undefined, 'карточка «Состояние» отрисована')
-  assert.equal(findAll(healthCard(), (element) => element.props?.['data-dsh-polish-neutral'] === 'true').length, 0, 'до проверки строк нет')
+  assert.ok(detailsCard() !== undefined, 'подробности проверок — в «Дополнительно»')
+  assert.equal(findAll(detailsCard(), (element) => element.props?.['data-dsh-polish-neutral'] === 'true').length, 0, 'до проверки строк нет')
 
   const checkButton = findAll(healthCard(), (element) => element.type === 'button' && textOf(element) === 'check')[0]
   assert.ok(checkButton !== undefined, 'кнопка «Проверить» на месте')
@@ -272,7 +277,7 @@ test('рендер «Состояние»: без соседних плагин�
   await new Promise((resolve) => setTimeout(resolve, 20))
   tree = renderMain(react, slots)
 
-  const card = healthCard()
+  const card = detailsCard()
   const neutralRows = findAll(card, (element) => element.props?.['data-dsh-polish-neutral'] === 'true')
   assert.equal(neutralRows.length, 6, 'шесть нейтральных строк: sync, backup, token, chrome, port, secrets')
   for (const row of neutralRows) {
@@ -286,7 +291,7 @@ test('рендер «Состояние»: без соседних плагин�
   const redRows = findAll(card, (element) => textOf(element) === '✗')
   assert.equal(redRows.length, 1, 'красная только настоящая ошибка MCP')
 
-  let chipTexts = findAll(card, (element) => element.props?.['data-dsh-polish-chip'] === 'status').map(textOf)
+  let chipTexts = findAll(healthCard(), (element) => element.props?.['data-dsh-polish-chip'] === 'status').map(textOf)
   assert.ok(chipTexts.includes('needsAttention'), 'настоящая ошибка — «требует внимания», как раньше')
   assert.equal(chipTexts.includes('notInstalled'), false, 'нейтральные не перебивают настоящую ошибку')
 
@@ -298,8 +303,8 @@ test('рендер «Состояние»: без соседних плагин�
   await new Promise((resolve) => setTimeout(resolve, 20))
   tree = renderMain(react, slots)
 
-  const cleanCard = healthCard()
-  chipTexts = findAll(cleanCard, (element) => element.props?.['data-dsh-polish-chip'] === 'status').map(textOf)
+  const cleanCard = detailsCard()
+  chipTexts = findAll(healthCard(), (element) => element.props?.['data-dsh-polish-chip'] === 'status').map(textOf)
   assert.ok(chipTexts.includes('notInstalled'), 'без ошибок — «не установлено: N»')
   assert.equal(chipTexts.includes('needsAttention'), false, 'нейтральные не считаются проблемой')
   assert.equal(findAll(cleanCard, (element) => textOf(element) === '✗').length, 0, 'красных строк нет')
