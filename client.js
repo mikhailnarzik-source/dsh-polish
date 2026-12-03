@@ -289,8 +289,9 @@ window.__ModuleLoader__.load({
       checking: 'Checking…',
       allOk: 'everything is fine',
       needsAttention: 'needs attention: {count}',
+      notInstalled: 'not installed: {count}',
       quickStart: 'Quick start: {done} of {total}',
-      healthHint: 'Checks git, repository access, backup, token, Chrome, the debug port, MCP and plugin versions.',
+      healthHint: 'Checks git, repository access, backup, token, Chrome, the debug port, MCP and plugin versions. Missing plugins are shown as neutral, not errors.',
       fix: 'Fix',
       fixing: 'fixing…',
       fixFailed: 'did not work: {message}',
@@ -383,8 +384,9 @@ window.__ModuleLoader__.load({
       checking: 'Проверяю…',
       allOk: 'всё в порядке',
       needsAttention: 'требует внимания: {count}',
+      notInstalled: 'не установлено: {count}',
       quickStart: 'Быстрый старт: {done} из {total}',
-      healthHint: 'Проверяет git, доступ к репозиторию, резерв, токен, Chrome, порт отладки, MCP и версии.',
+      healthHint: 'Проверяет git, доступ к репозиторию, резерв, токен, Chrome, порт отладки, MCP и версии. Отсутствующие плагины отмечаются нейтрально, а не ошибкой.',
       fix: 'Исправить',
       fixing: 'исправляю…',
       fixFailed: 'не получилось: {message}',
@@ -1193,12 +1195,12 @@ ${PANEL_ICON_CSS}
         overflowWrap: 'anywhere',
       },
       label: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' },
-      mark: (ok) => ({
+      mark: (ok, muted = false) => ({
         flex: 'none',
         width: 16,
         textAlign: 'center',
         fontWeight: 700,
-        color: ok ? OK_TEXT : BAD_TEXT,
+        color: muted ? 'var(--dsw-alias-label-tertiary)' : ok ? OK_TEXT : BAD_TEXT,
       }),
       primary: {
         boxSizing: 'border-box',
@@ -1753,7 +1755,9 @@ ${PANEL_ICON_CSS}
 
     /** Глиф плагина по id: `dsh-` в id не мешает, незнакомый — «плитка». */
     function glyphForPluginId(pluginId) {
-      const id = String(pluginId ?? '')
+      const raw = String(pluginId ?? '').trim()
+      if (Object.hasOwn(PANEL_GLYPH_BY_PLUGIN, raw)) return PANEL_GLYPH_BY_PLUGIN[raw]
+      const id = raw.toLowerCase()
       if (Object.hasOwn(PANEL_GLYPH_BY_PLUGIN, id)) return PANEL_GLYPH_BY_PLUGIN[id]
       if (id.startsWith('dsh-') && Object.hasOwn(PANEL_GLYPH_BY_PLUGIN, id.slice(4))) {
         return PANEL_GLYPH_BY_PLUGIN[id.slice(4)]
@@ -3201,6 +3205,41 @@ ${PANEL_ICON_CSS}
 
     let translate = (key) => key
 
+    /** Проверка → интеграция: по массиву `checks` из ответа хоста. */
+    function integrationCheckMap(integrations) {
+      const map = new Map()
+      if (integrations === null || integrations === undefined || typeof integrations !== 'object') return map
+      for (const integration of Object.values(integrations)) {
+        for (const checkId of Array.isArray(integration?.checks) ? integration.checks : []) {
+          map.set(checkId, integration)
+        }
+      }
+      return map
+    }
+
+    /**
+     * Разложить проверки «Состояния» на проблемы и нейтральные строки.
+     * Нейтральная — плагина нет (по профилю) или его маршрут не отвечает
+     * (безопасная проба хоста): это не ошибка и не красится красным.
+     * Чистая функция: её использует и экран, и тесты.
+     */
+    function healthView(checks, integrations) {
+      const list = Array.isArray(checks) ? checks : []
+      const integrationByCheck = integrationCheckMap(integrations)
+      const isNeutral = (item) => {
+        if (item?.installed === false) return true
+        const integration = integrationByCheck.get(item?.id)
+        return integration?.installed === false || integration?.available === false
+      }
+      const rows = list.map((item) => ({ ...item, neutral: isNeutral(item) }))
+      const bad = rows.filter((item) => item.ok !== true && item.neutral !== true)
+      const neutral = rows.filter((item) => item.neutral === true)
+      const steps = ['sync', 'backup', 'port', 'token', 'versions']
+      const applicable = steps.filter((id) => rows.some((item) => item.id === id && item.neutral !== true))
+      const done = applicable.filter((id) => rows.some((item) => item.id === id && item.ok === true && item.neutral !== true)).length
+      return { checks: rows, bad, neutral, steps: { done, total: applicable.length } }
+    }
+
     /** Журнал: что проверяли и исправляли в последнее время. */
     function JournalBlock() {
       const t = (key) => translate(key)
@@ -3279,7 +3318,9 @@ ${PANEL_ICON_CSS}
       }
 
       const checks = state?.checks ?? []
-      const bad = checks.filter((item) => item.ok !== true)
+      const view = healthView(checks, state?.integrations)
+      const bad = view.bad
+      const neutral = view.neutral
 
       const actions = h(
         'div',
@@ -3287,8 +3328,10 @@ ${PANEL_ICON_CSS}
         smallButton(busy ? t('checking') : t('check'), () => void check(), busy, t('titleCheckHealth')),
         state !== null
           ? chipNode(
-              bad.length === 0 ? t('allOk') : fmt(t('needsAttention'), { count: bad.length }),
-              bad.length === 0 ? 'ok' : 'warn',
+              bad.length > 0
+                ? fmt(t('needsAttention'), { count: bad.length })
+                : neutral.length > 0 ? fmt(t('notInstalled'), { count: neutral.length }) : t('allOk'),
+              bad.length > 0 ? 'warn' : neutral.length > 0 ? 'muted' : 'ok',
             )
           : null,
       )
@@ -3298,33 +3341,50 @@ ${PANEL_ICON_CSS}
         t('healthTitle'),
         actions,
         note !== '' ? h('p', { style: S.hint }, note) : null,
-        state !== null && checks.length > 0
-          ? (() => {
-              const steps = ['sync', 'backup', 'port', 'token', 'versions']
-              const done = steps.filter((id) => checks.some((item) => item.id === id && item.ok === true)).length
-              return h('p', { style: { ...S.text, fontWeight: 600 } }, fmt(t('quickStart'), { done, total: steps.length }))
-            })()
+        state !== null && checks.length > 0 && view.steps.total > 0
+          ? h(
+              'p',
+              { style: { ...S.text, fontWeight: 600 } },
+              fmt(t('quickStart'), { done: view.steps.done, total: view.steps.total }),
+            )
           : null,
         state === null
           ? h('p', { style: S.hint }, t('healthHint'))
           : h(
               'div',
               { style: S.list },
-              ...checks.map((item) =>
-                h(
+              ...view.checks.map((item) => {
+                const neutralItem = item.neutral === true
+                const showHint = !neutralItem && item.ok !== true && HINT_KEYS[item.fix] !== undefined
+                const showFix = !neutralItem && item.ok !== true && (item.fix === 'mcp' || item.fix === 'secrets')
+                return h(
                   'div',
-                  { key: item.id, style: S.listRow, 'data-dsh-polish-row': 'row' },
-                  h('span', { style: S.mark(item.ok === true) }, item.ok === true ? '✓' : '✗'),
-                  h('span', { style: { minWidth: 170, color: 'var(--dsw-alias-label-primary)' } }, item.title),
+                  {
+                    key: item.id,
+                    style: S.listRow,
+                    'data-dsh-polish-row': 'row',
+                    'data-dsh-polish-neutral': neutralItem ? 'true' : undefined,
+                  },
+                  h('span', { style: S.mark(item.ok === true, neutralItem) }, neutralItem ? '·' : item.ok === true ? '✓' : '✗'),
+                  h(
+                    'span',
+                    {
+                      style: {
+                        minWidth: 170,
+                        color: neutralItem ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-primary)',
+                      },
+                    },
+                    item.title,
+                  ),
                   h('span', { style: { flex: 1, minWidth: 0, color: 'var(--dsw-alias-label-tertiary)' } }, item.detail ?? ''),
-                  item.ok !== true && HINT_KEYS[item.fix] !== undefined
+                  showHint
                     ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', maxWidth: 260 } }, t(HINT_KEYS[item.fix]))
                     : null,
-                  item.ok !== true && (item.fix === 'mcp' || item.fix === 'secrets')
+                  showFix
                     ? smallButton(t('fix'), () => void fix(item.fix), false, fmt(t('titleFix'), { title: item.title }))
                     : null,
-                ),
-              ),
+                )
+              }),
             ),
       )
     }
@@ -4025,6 +4085,9 @@ ${PANEL_ICON_CSS}
     exports.apply = apply
     exports.inject = ['slots', 'locale']
     exports.NS = NS
+    // Помощники для тестов независимости: в UI не участвуют, к DOM не
+    // привязаны, на поведение плагина не влияют.
+    exports.__test = { integrationCheckMap, healthView, glyphForPluginId }
     return module.exports
   },
 })

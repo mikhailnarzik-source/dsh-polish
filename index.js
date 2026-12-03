@@ -8,21 +8,21 @@
  */
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { dirname, join } from 'node:path'
 
 
 /** Файл с последними замеченными версиями плагинов. */
-function versionsFile() {
-  return join(dshHome(), 'dsh-polish', 'versions.json')
+function versionsFile(options = {}) {
+  return join(dshHomeOf(options), 'dsh-polish', 'versions.json')
 }
 
 /** Сравнить версии с прошлым прогоном и записать изменения в журнал. */
-async function noteVersionChanges(rows) {
+async function noteVersionChanges(rows, options = {}) {
   let previous = {}
   try {
-    previous = JSON.parse(await readFile(versionsFile(), 'utf8'))
+    previous = JSON.parse(await readFile(versionsFile(options), 'utf8'))
   } catch {
     previous = {}
   }
@@ -39,8 +39,8 @@ async function noteVersionChanges(rows) {
     }
   }
   try {
-    await mkdir(dirname(versionsFile()), { recursive: true })
-    await writeFile(versionsFile(), JSON.stringify(next, null, 2) + '\n', 'utf8')
+    await mkdir(dirname(versionsFile(options)), { recursive: true })
+    await writeFile(versionsFile(options), JSON.stringify(next, null, 2) + '\n', 'utf8')
   } catch {
     // снимок версий необязателен
   }
@@ -56,23 +56,23 @@ function cliPath() {
   return candidates.find((candidate) => candidate !== '' && existsSync(candidate))
 }
 
-/** Обновить наши плагины через CLI. Возвращает по каждому результат. */
-async function updateAll(apply) {
-  const rows = []
-  for (const item of REPOS) {
-    const installed = await installedVersion(item.name)
-    if (installed === undefined) continue
-    const remote = await remoteVersion(item.repo)
-    if (remote.version === undefined) continue
-    if (compareVersions(remote.version, installed) <= 0) continue
-    rows.push({ name: item.name, repo: item.repo, from: installed, to: remote.version })
-  }
+/**
+ * Обновить установленные плагины через CLI. Список плагинов и их репозитории
+ * берутся из профиля (см. `collectPluginCatalog`); строки — только для тех,
+ * кто реально установлен. Возвращает по каждому результат.
+ */
+async function updateAll(apply, options = {}) {
+  const { rows: catalogRows } = await collectUpdateRows(options)
+  const rows = catalogRows
+    .filter((row) => row.behind === true)
+    .map((row) => ({ name: row.name, repo: row.repo, from: row.installed, to: row.latest }))
 
   if (rows.length === 0) return { ok: true, updated: 0, rows, message: 'все плагины актуальны' }
 
+  const profile = profileNameOf(options)
   const commands = rows.flatMap((row) => [
-    'dsh plugin --profile desktop remove ' + row.name,
-    'dsh plugin --profile desktop add github:' + row.repo,
+    'dsh plugin --profile ' + profile + ' remove ' + row.name,
+    'dsh plugin --profile ' + profile + ' add github:' + row.repo,
   ])
   if (apply !== true) return { ok: true, applied: false, rows, commands, message: 'готово к обновлению: ' + rows.length }
 
@@ -81,11 +81,12 @@ async function updateAll(apply) {
     return { ok: false, rows, commands, message: 'CLI DeepSeek Harness не найден — выполни команды вручную' }
   }
 
+  const executeCommand = typeof options.execute === 'function' ? options.execute : execute
   const results = []
   for (const row of rows) {
     // Установка поверх установленного плагина отклоняется — сначала удаляем.
-    await execute(cli, ['plugin', '--profile', 'desktop', 'remove', row.name], 120_000)
-    const run = await execute(cli, ['plugin', '--profile', 'desktop', 'add', 'github:' + row.repo], 180_000)
+    await executeCommand(cli, ['plugin', '--profile', profile, 'remove', row.name], 120_000)
+    const run = await executeCommand(cli, ['plugin', '--profile', profile, 'add', 'github:' + row.repo], 180_000)
     results.push({ name: row.name, to: row.to, ok: run.ok, output: run.output.slice(-300) })
   }
   const failed = results.filter((item) => item.ok !== true)
@@ -184,8 +185,13 @@ async function readLog(limit = 40) {
   return rows.slice(0, limit)
 }
 
-/** Наши плагины и их репозитории на GitHub. */
-const REPOS = [
+/**
+ * Запасной каталог обновлений: используется только если профиль недоступен
+ * (нет или битый `~/.dsh/profiles/<profile>/package.json`). В обычной работе
+ * каталог собирается из установленного профиля (см. `collectPluginCatalog`),
+ * поэтому отсутствующие плагины в проверке обновлений не появляются.
+ */
+export const FALLBACK_PLUGIN_REPOS = [
   { name: 'dsh-sessions', repo: 'mikhailnarzik-source/dsh-sessions-plugin' },
   { name: 'dsh-team', repo: 'mikhailnarzik-source/dsh-team' },
   { name: 'dsh-polish', repo: 'mikhailnarzik-source/dsh-polish' },
@@ -196,8 +202,11 @@ const REPOS = [
   { name: 'dsh-github-safe', repo: 'mikhailnarzik-source/dsh-github-safe' },
   { name: 'dsh-notify', repo: 'mikhailnarzik-source/dsh-notify' },
   { name: 'dsh-browser-launcher', repo: 'mikhailnarzik-source/dsh-browser-launcher' },
-  { name: 'dsh-plugin-whale-pet', repo: 'mikhailnarzik-source/dsh-whale-pet', as: 'dsh-plugin-whale-pet-ru' },
+  { name: 'dsh-plugin-whale-pet', repo: 'mikhailnarzik-source/dsh-whale-pet' },
 ]
+
+/** Имя профиля DSH по умолчанию. */
+const DEFAULT_PROFILE = 'desktop'
 
 /** Каталог `.dsh` — там настройки, профили и секреты. */
 function dshHome() {
@@ -206,9 +215,205 @@ function dshHome() {
   return join(process.env.USERPROFILE ?? process.env.HOME ?? '', '.dsh')
 }
 
-/** Каталог профиля: оттуда читаем установленные версии. */
+/** Каталог `.dsh` с учётом тестового профиля (options.home). */
+function dshHomeOf(options = {}) {
+  if (typeof options?.home === 'string' && options.home !== '') return options.home
+  return dshHome()
+}
+
+/** Имя профиля: options.profile → DSH_PROFILE → desktop. */
+function profileNameOf(options = {}) {
+  if (typeof options?.profile === 'string' && options.profile !== '') return options.profile
+  const explicit = process.env.DSH_PROFILE
+  return typeof explicit === 'string' && explicit !== '' ? explicit : DEFAULT_PROFILE
+}
+
+/** Каталог профиля: оттуда читаем установленные версии и манифесты. */
+function profileDirOf(options = {}) {
+  return join(dshHomeOf(options), 'profiles', profileNameOf(options))
+}
+
+/** Каталог профиля по умолчанию (совместимость с прежними вызовами). */
 function profileDir() {
-  return join(dshHome(), 'profiles', 'desktop')
+  return profileDirOf()
+}
+
+/** Прочитать и разобрать package.json; любая ошибка — undefined. */
+async function readPackageJson(path) {
+  try {
+    const manifest = JSON.parse(await readFile(path, 'utf8'))
+    return manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest) ? manifest : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Имена пакетов в `node_modules` профиля (включая scoped `@scope/name`).
+ * Нужны, когда в package.json профиля нет карты dependencies.
+ */
+async function scanNodeModuleNames(dir) {
+  const root = join(dir, 'node_modules')
+  let entries
+  try {
+    entries = await readdir(root, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const names = []
+  for (const entry of entries) {
+    if (entry.isDirectory() !== true || entry.name.startsWith('.')) continue
+    if (entry.name.startsWith('@')) {
+      let inner
+      try {
+        inner = await readdir(join(root, entry.name), { withFileTypes: true })
+      } catch {
+        continue
+      }
+      for (const child of inner) {
+        if (child.isDirectory() === true) names.push(entry.name + '/' + child.name)
+      }
+    } else {
+      names.push(entry.name)
+    }
+  }
+  return names
+}
+
+/**
+ * Владелец/репозиторий GitHub из строки спецификации пакета:
+ * `github:owner/repo`, `git+https://github.com/owner/repo.git`,
+ * `git@github.com:owner/repo.git`, `owner/repo`. Версия/URL другого хоста —
+ * undefined: такой пакет в проверку обновлений не попадает.
+ */
+export function parseRepoSpec(spec) {
+  if (typeof spec !== 'string') return undefined
+  const text = spec.trim()
+  if (text === '') return undefined
+  const github = /^github:([^/\s#]+)\/([^/\s#]+?)(?:#.*)?$/i.exec(text)
+  if (github !== null) return `${github[1]}/${github[2]}`
+  const url = /github\.com[/:]([^/\s#]+)\/([^/\s#]+?)(?:\.git)?(?:[#?].*)?$/i.exec(text)
+  if (url !== null) return `${url[1]}/${url[2]}`
+  if (!text.includes(':') && !text.includes(' ')) {
+    const short = /^([^/\s#]+)\/([^/\s#]+?)(?:#.*)?$/.exec(text)
+    if (short !== null) return `${short[1]}/${short[2]}`
+  }
+  return undefined
+}
+
+/** Репозиторий из манифеста плагина: repository, затем homepage/bugs. */
+export function repoFromManifest(manifest) {
+  if (manifest === null || typeof manifest !== 'object') return undefined
+  const repository = manifest.repository
+  const repositoryUrl = typeof repository === 'string'
+    ? repository
+    : typeof repository?.url === 'string' ? repository.url : undefined
+  const fromRepository = parseRepoSpec(repositoryUrl)
+  if (fromRepository !== undefined) return fromRepository
+  for (const field of ['homepage', 'bugs']) {
+    const value = typeof manifest[field] === 'string'
+      ? manifest[field]
+      : typeof manifest[field]?.url === 'string' ? manifest[field].url : undefined
+    const parsed = parseRepoSpec(value)
+    if (parsed !== undefined) return parsed
+  }
+  return undefined
+}
+
+/**
+ * Установленные плагины DSH из профиля — без импорта их кода, только манифесты.
+ * Источник — карта `dependencies` профиля (в ней же лежит адрес обновления
+ * `github:owner/repo`); если её нет — обход `node_modules/*` с `dsh.bundle`.
+ * `undefined` — профиль недоступен: вызывающий берёт запасной список.
+ * Плагин без репозитория остаётся в списке (нужен feature-detect), но в
+ * проверку обновлений не попадает.
+ */
+export async function readInstalledPlugins(options = {}) {
+  const dir = profileDirOf(options)
+  const manifest = await readPackageJson(join(dir, 'package.json'))
+  if (manifest === undefined) return undefined
+  const bundled = Array.isArray(manifest?.dsh?.profile?.bundles)
+    ? manifest.dsh.profile.bundles.filter((item) => typeof item === 'string')
+    : []
+  const bundleNames = new Set(bundled)
+  const dependencies = manifest.dependencies !== null && typeof manifest.dependencies === 'object'
+    ? manifest.dependencies
+    : {}
+  const dependencyNames = Object.keys(dependencies)
+  const names = dependencyNames.length > 0 ? dependencyNames : await scanNodeModuleNames(dir)
+  const plugins = []
+  const seen = new Set()
+  for (const name of names) {
+    if (typeof name !== 'string' || name === '' || seen.has(name)) continue
+    seen.add(name)
+    const pkg = await readPackageJson(join(dir, 'node_modules', ...name.split('/'), 'package.json'))
+    if (pkg === undefined) continue
+    const dsh = pkg.dsh !== null && typeof pkg.dsh === 'object' ? pkg.dsh : undefined
+    const isPlugin = bundleNames.has(name) || (dsh !== undefined && (dsh.bundle !== undefined || dsh.client !== undefined))
+    if (isPlugin !== true) continue
+    const dependency = typeof dependencies[name] === 'string' ? dependencies[name] : undefined
+    plugins.push({
+      name: typeof pkg.name === 'string' && pkg.name !== '' ? pkg.name : name,
+      version: typeof pkg.version === 'string' ? pkg.version : undefined,
+      repo: parseRepoSpec(dependency) ?? repoFromManifest(pkg),
+    })
+  }
+  return plugins
+}
+
+/**
+ * Каталог плагинов для проверки обновлений.
+ * `source: 'profile'` — из установленного профиля; `'fallback'` — запасной
+ * список (только когда профиль недоступен). Плагины без репозитория
+ * отбрасываются: их нечем обновлять.
+ */
+export async function collectPluginCatalog(options = {}) {
+  const installed = await readInstalledPlugins(options)
+  if (installed === undefined) {
+    return {
+      source: 'fallback',
+      plugins: FALLBACK_PLUGIN_REPOS.map((item) => ({ name: item.name, repo: item.repo })),
+    }
+  }
+  return {
+    source: 'profile',
+    plugins: installed
+      .filter((item) => typeof item.repo === 'string' && item.repo !== '')
+      .map((item) => ({ name: item.name, repo: item.repo })),
+  }
+}
+
+/** Версия установленного пакета или undefined. */
+async function installedVersion(name, options = {}) {
+  const pkg = await readPackageJson(join(profileDirOf(options), 'node_modules', ...String(name).split('/'), 'package.json'))
+  return typeof pkg?.version === 'string' ? pkg.version : undefined
+}
+
+/**
+ * Строки проверки обновлений: каталог из профиля + установленная версия +
+ * версия из GitHub. Только чтение; отсутствующие плагины не показываются.
+ */
+export async function collectUpdateRows(options = {}) {
+  const catalog = await collectPluginCatalog(options)
+  const remote = typeof options.remote === 'function' ? options.remote : remoteVersion
+  const rows = []
+  for (const item of catalog.plugins) {
+    const installed = await installedVersion(item.name, options)
+    if (installed === undefined) continue
+    const remoteInfo = await remote(item.repo)
+    if (remoteInfo?.version === undefined) {
+      rows.push({ name: item.name, repo: item.repo, installed, error: remoteInfo?.error ?? 'версия не прочитана' })
+      continue
+    }
+    rows.push({
+      name: item.name,
+      repo: item.repo,
+      installed,
+      latest: remoteInfo.version,
+      behind: compareVersions(remoteInfo.version, installed) > 0,
+    })
+  }
+  return { source: catalog.source, rows }
 }
 
 /** Сравнить версии вида 1.2.3; -1/0/1. */
@@ -220,16 +425,6 @@ function compareVersions(a, b) {
     if (diff !== 0) return diff > 0 ? 1 : -1
   }
   return 0
-}
-
-/** Версия установленного пакета или undefined. */
-async function installedVersion(name) {
-  try {
-    const manifest = JSON.parse(await readFile(join(profileDir(), 'node_modules', name, 'package.json'), 'utf8'))
-    return typeof manifest.version === 'string' ? manifest.version : undefined
-  } catch {
-    return undefined
-  }
 }
 
 /** Версия из GitHub (main). */
@@ -246,6 +441,154 @@ async function remoteVersion(repo) {
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) }
   }
+}
+
+/**
+ * Чужие интеграции, которые показывает экран «Состояние». Свой плагин
+ * определяем по установленному профилю, маршрут плагина — безопасной пробой
+ * (`probeRoute`). Плагин не установлен — проверки становятся нейтральными,
+ * а не красными, и панель работает без него.
+ */
+export const INTEGRATIONS = [
+  {
+    id: 'sync',
+    plugin: 'dsh-sessions',
+    title: 'Синхронизация сессий',
+    route: '/api/dsh-sync/state',
+    checks: ['sync', 'backup'],
+  },
+  {
+    id: 'github',
+    plugin: 'dsh-github-safe',
+    title: 'GitHub',
+    route: '/api/github-safe/verify',
+    checks: ['token'],
+  },
+  {
+    id: 'browser',
+    plugin: 'dsh-browser-launcher',
+    title: 'Браузер агента',
+    route: '/api/dsh-browser-launcher/status',
+    checks: ['chrome', 'port', 'secrets'],
+  },
+  {
+    // Часть ядра DSH: в зависимостях профиля её нет, поэтому «установлено»
+    // остаётся неизвестным и проверка MCP работает как раньше.
+    id: 'mcp',
+    plugin: '@deepseek-ai/dsh-mcp-manager',
+    title: 'MCP',
+    core: true,
+    checks: ['mcp'],
+  },
+]
+
+/** Адрес API приложения из окружения; нет — undefined. */
+function apiBaseUrl() {
+  for (const key of ['DSH_POLISH_API_BASE', 'DSH_WEB_URL']) {
+    const value = process.env[key]
+    if (typeof value === 'string' && /^https?:\/\//i.test(value)) return value.replace(/\/+$/, '')
+  }
+  return undefined
+}
+
+/** Адрес API из контекста плагина: пробуем известные поля, ошибок не бросаем. */
+function connectionBaseUrl(ctx) {
+  try {
+    const connection = ctx?.connection
+    const candidates = [connection?.baseUrl, connection?.url, connection?.origin, connection?.server?.url]
+    if (typeof connection?.address === 'function') {
+      try {
+        const address = connection.address()
+        candidates.push(typeof address === 'string' ? address : address?.url)
+      } catch {
+        // адрес недоступен — пробу маршрутов пропускаем
+      }
+    }
+    for (const candidate of candidates) {
+      if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate)) return candidate.replace(/\/+$/, '')
+    }
+  } catch {
+    // контекст без connection — обычная ситуация в тестах
+  }
+  return undefined
+}
+
+/** Базовый адрес API для проверки маршрутов: env, затем контекст. */
+function integrationBaseUrl(ctx, options = {}) {
+  // Пустая строка/null — пробу отключить явно (тесты, отладка).
+  if (typeof options.baseUrl === 'string') return options.baseUrl === '' ? undefined : options.baseUrl.replace(/\/+$/, '')
+  if (options.baseUrl === null) return undefined
+  return apiBaseUrl() ?? connectionBaseUrl(ctx)
+}
+
+/**
+ * Проверить маршрут чужого плагина без исключений и без «красного»:
+ * 404/405 — маршрута нет; сетевой сбой — «неизвестно» (не выдаём сеть за
+ * отсутствие плагина); любой другой ответ — маршрут зарегистрирован.
+ * Возвращает `{ available: true|false|null, status?, reason? }`.
+ */
+export async function probeRoute(path, options = {}) {
+  const baseUrl = typeof options.baseUrl === 'string' ? options.baseUrl.replace(/\/+$/, '') : ''
+  if (baseUrl === '') return { available: null, reason: 'base-url-unknown' }
+  const fetchImpl = typeof options.fetch === 'function' ? options.fetch : globalThis.fetch
+  if (typeof fetchImpl !== 'function') return { available: null, reason: 'fetch-unavailable' }
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 1500
+  try {
+    const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }
+    if (typeof AbortSignal?.timeout === 'function') init.signal = AbortSignal.timeout(timeoutMs)
+    const response = await fetchImpl(baseUrl + path, init)
+    const status = Number(response?.status ?? 0)
+    // 404 — маршрута нет; 405 — путь есть, но не для POST: для нашей проверки
+    // это тоже «маршрут недоступен», а не ошибка.
+    if (status === 404 || status === 405) return { available: false, status }
+    try {
+      await response?.body?.cancel?.()
+    } catch {
+      // тело не обязательно читать
+    }
+    return { available: true, status }
+  } catch (error) {
+    return { available: null, reason: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
+ * Состояние чужих интеграций: установлен ли плагин (по профилю) и отвечает ли
+ * его маршрут. `installed: null` — профиль недоступен, решает проба маршрута.
+ * `available: false` при `installed: false` — плагина нет, это норма.
+ */
+export async function detectIntegrations(options = {}) {
+  const plugins = options.plugins !== undefined ? options.plugins : await readInstalledPlugins(options)
+  const names = Array.isArray(plugins)
+    ? new Set(plugins.map((item) => item?.name).filter((name) => typeof name === 'string' && name !== ''))
+    : undefined
+  const configuredBase = options.baseUrl !== undefined ? options.baseUrl : apiBaseUrl()
+  const baseUrl = typeof configuredBase === 'string' && configuredBase !== '' ? configuredBase : undefined
+  const result = {}
+  for (const integration of INTEGRATIONS) {
+    const installed = integration.core === true || names === undefined ? null : names.has(integration.plugin)
+    let probe
+    if (installed !== false && typeof baseUrl === 'string' && baseUrl !== '' && typeof integration.route === 'string') {
+      probe = await probeRoute(integration.route, {
+        baseUrl,
+        fetch: options.fetch,
+        timeoutMs: options.timeoutMs,
+      })
+    }
+    const row = {
+      id: integration.id,
+      plugin: integration.plugin,
+      title: integration.title,
+      route: integration.route ?? null,
+      checks: Array.isArray(integration.checks) ? [...integration.checks] : [],
+      installed,
+      available: installed === false ? false : (probe?.available ?? null),
+    }
+    if (probe?.status !== undefined) row.status = probe.status
+    if (probe?.reason !== undefined) row.reason = probe.reason
+    result[integration.id] = row
+  }
+  return result
 }
 
 function json(payload) {
@@ -290,9 +633,9 @@ function chromePath() {
 }
 
 /** Настройки синхронизации сессий, если плагин стоит. */
-async function syncConfig() {
+async function syncConfig(options = {}) {
   try {
-    return JSON.parse(await readFile(join(dshHome(), 'dsh-sync.json'), 'utf8'))
+    return JSON.parse(await readFile(join(dshHomeOf(options), 'dsh-sync.json'), 'utf8'))
   } catch {
     return undefined
   }
@@ -304,12 +647,12 @@ async function syncConfig() {
  * Учёт прогресса хранит карту «файл → размер», процент из неё не выводится.
  * Надёжнее читать итоговый статус, который пишет dsh-sessions после выгрузки.
  */
-async function backupSummary() {
+async function backupSummary(options = {}) {
   try {
-    const status = JSON.parse(await readFile(join(dshHome(), 'dsh-sync', 'secondary-status.json'), 'utf8'))
+    const status = JSON.parse(await readFile(join(dshHomeOf(options), 'dsh-sync', 'secondary-status.json'), 'utf8'))
     let total = 0
     try {
-      const progress = JSON.parse(await readFile(join(dshHome(), 'dsh-sync', 'upload-progress.json'), 'utf8'))
+      const progress = JSON.parse(await readFile(join(dshHomeOf(options), 'dsh-sync', 'upload-progress.json'), 'utf8'))
       total = Object.keys(progress?.files ?? {}).length
     } catch {
       total = 0
@@ -332,9 +675,9 @@ async function backupSummary() {
 }
 
 /** Есть ли MCP-сервер playwright в профиле. */
-async function mcpConfigured() {
+async function mcpConfigured(options = {}) {
   try {
-    const patch = await readFile(join(profileDir(), 'cordis.patch.yml'), 'utf8')
+    const patch = await readFile(join(profileDirOf(options), 'cordis.patch.yml'), 'utf8')
     return /^\s+playwright:/m.test(patch)
   } catch {
     return false
@@ -351,9 +694,43 @@ async function githubToken(ctx) {
   }
 }
 
-/** Собрать состояние окружения: только чтение. */
-async function collectHealth(ctx) {
+/**
+ * Собрать состояние окружения: только чтение.
+ *
+ * Чужие интеграции (sync, GitHub, браузер) сначала определяются по профилю:
+ * плагина нет — соответствующие проверки нейтральные («плагин не установлен»,
+ * не красные), а тяжёлые запросы к его файлам не выполняются. Маршруты при
+ * известном адресе API проверяются безопасно (`probeRoute`); неизвестный
+ * адрес — не ошибка, просто состояние `unknown`.
+ */
+export async function collectHealth(ctx, options = {}) {
+  const runCommand = typeof options.run === 'function' ? options.run : run
+  const portOpenFn = typeof options.portOpen === 'function' ? options.portOpen : portOpen
+  const plugins = await readInstalledPlugins(options)
+  const integrations = await detectIntegrations({
+    ...options,
+    plugins,
+    baseUrl: integrationBaseUrl(ctx, options),
+  })
   const checks = []
+
+  /** Интеграция для проверки (по массиву checks в её описании). */
+  const integrationOf = (checkId) => INTEGRATIONS.find(
+    (item) => item.core !== true && Array.isArray(item.checks) && item.checks.includes(checkId),
+  )
+  const missing = (checkId) => {
+    const integration = integrationOf(checkId)
+    if (integration === undefined) return false
+    return integrations[integration.id]?.installed === false
+  }
+  const skipped = (id, title) => ({
+    id,
+    title,
+    ok: true,
+    skipped: true,
+    installed: false,
+    detail: 'плагин не установлен',
+  })
 
   checks.push({
     id: 'node',
@@ -362,91 +739,106 @@ async function collectHealth(ctx) {
     detail: `v${process.versions.node}`,
   })
 
-  const git = await run('git', ['--version'])
-  checks.push({ id: 'git', title: 'git', ok: git.ok, detail: git.output.replace(/^git version\s*/, '') || 'не найден' })
+  const git = await runCommand('git', ['--version'])
+  checks.push({ id: 'git', title: 'git', ok: git.ok, detail: String(git.output ?? '').replace(/^git version\s*/, '') || 'не найден' })
 
-  const config = await syncConfig()
-  if (config === undefined) {
-    checks.push({ id: 'sync', title: 'Синхронизация сессий', ok: false, detail: 'плагин не настроен', fix: 'sync' })
+  if (missing('sync')) {
+    checks.push(skipped('sync', 'Синхронизация сессий'))
+    checks.push(skipped('backup', 'Резерв'))
   } else {
-    const remote = config.remote ?? config.secondary?.remote ?? ''
-    const probe = remote === '' ? { ok: false, output: 'адрес не задан' } : await run('git', ['ls-remote', '--heads', remote], 20_000)
-    checks.push({
-      id: 'sync',
-      title: 'Репозиторий сессий',
-      ok: probe.ok && probe.output.includes('refs/heads'),
-      detail: probe.ok ? 'доступен' : 'нет доступа — войдите в GitHub',
-      fix: 'sync',
-    })
-
-    const backup = await backupSummary()
-    if (config.secondary?.backend === undefined || config.secondary.backend === 'none') {
-      checks.push({ id: 'backup', title: 'Резерв', ok: true, detail: 'не используется' })
+    const config = await syncConfig(options)
+    if (config === undefined) {
+      checks.push({ id: 'sync', title: 'Синхронизация сессий', ok: false, detail: 'плагин не настроен', fix: 'sync' })
     } else {
+      const remote = config.remote ?? config.secondary?.remote ?? ''
+      const probe = remote === '' ? { ok: false, output: 'адрес не задан' } : await runCommand('git', ['ls-remote', '--heads', remote], 20_000)
       checks.push({
-        id: 'backup',
-        title: 'Резерв',
-        ok: backup !== undefined && backup.ok === true && backup.percent >= 100,
-        detail: backup === undefined
-          ? 'нет данных'
-          : backup.ok === true
-            ? `${backup.percent}%${backup.total > 0 ? ` · ${backup.total} файлов` : ''}`
-            : backup.message || 'последняя выгрузка не удалась',
-        fix: 'backup',
+        id: 'sync',
+        title: 'Репозиторий сессий',
+        ok: probe.ok && String(probe.output ?? '').includes('refs/heads'),
+        detail: probe.ok ? 'доступен' : 'нет доступа — войдите в GitHub',
+        fix: 'sync',
       })
+
+      const backup = await backupSummary(options)
+      if (config.secondary?.backend === undefined || config.secondary.backend === 'none') {
+        checks.push({ id: 'backup', title: 'Резерв', ok: true, detail: 'не используется' })
+      } else {
+        checks.push({
+          id: 'backup',
+          title: 'Резерв',
+          ok: backup !== undefined && backup.ok === true && backup.percent >= 100,
+          detail: backup === undefined
+            ? 'нет данных'
+            : backup.ok === true
+              ? `${backup.percent}%${backup.total > 0 ? ` · ${backup.total} файлов` : ''}`
+              : backup.message || 'последняя выгрузка не удалась',
+          fix: 'backup',
+        })
+      }
     }
   }
 
-  const tokenOk = await githubToken(ctx)
-  checks.push({
-    id: 'token',
-    title: 'Токен GitHub',
-    ok: tokenOk,
-    detail: tokenOk ? 'сохранён' : 'не задан — Настройки → Плагины → GitHub',
-    fix: 'token',
-  })
-
-  const chrome = chromePath()
-  const browserUp = await portOpen(9222)
-  checks.push({
-    id: 'chrome',
-    title: 'Chrome',
-    ok: chrome !== undefined,
-    detail: chrome ?? 'не найден',
-    fix: 'chrome',
-  })
-  checks.push({
-    id: 'port',
-    title: 'Порт отладки 9222',
-    ok: browserUp,
-    detail: browserUp ? 'браузер агента запущен' : 'не слушает — нажми «Запустить браузер»',
-    fix: 'browser',
-  })
-
-  // Файл секретов браузера: он существует и в нём есть хотя бы одна строка.
-  const secretsPath = join(dshHome(), 'browser-secrets.env')
-  let secretsLines = -1
-  try {
-    secretsLines = (await readFile(secretsPath, 'utf8'))
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => /^[A-Za-z0-9_]+=.+$/.test(line)).length
-  } catch {
-    secretsLines = -1
+  if (missing('token')) {
+    checks.push(skipped('token', 'Токен GitHub'))
+  } else {
+    const tokenOk = await githubToken(ctx)
+    checks.push({
+      id: 'token',
+      title: 'Токен GitHub',
+      ok: tokenOk,
+      detail: tokenOk ? 'сохранён' : 'не задан — Настройки → Плагины → GitHub',
+      fix: 'token',
+    })
   }
-  checks.push({
-    id: 'secrets',
-    title: 'Секреты браузера',
-    ok: secretsLines > 0,
-    detail: secretsLines === -1
-      ? 'нет файла browser-secrets.env'
-      : secretsLines === 0
-        ? 'файл пуст — впиши логины сайтов'
-        : `заполнен: ${secretsLines} строк`,
-    fix: 'secrets',
-  })
 
-  const mcp = await mcpConfigured()
+  if (missing('chrome') || missing('port') || missing('secrets')) {
+    checks.push(skipped('chrome', 'Chrome'))
+    checks.push(skipped('port', 'Порт отладки 9222'))
+    checks.push(skipped('secrets', 'Секреты браузера'))
+  } else {
+    const chrome = chromePath()
+    const browserUp = await portOpenFn(9222)
+    checks.push({
+      id: 'chrome',
+      title: 'Chrome',
+      ok: chrome !== undefined,
+      detail: chrome ?? 'не найден',
+      fix: 'chrome',
+    })
+    checks.push({
+      id: 'port',
+      title: 'Порт отладки 9222',
+      ok: browserUp,
+      detail: browserUp ? 'браузер агента запущен' : 'не слушает — нажми «Запустить браузер»',
+      fix: 'browser',
+    })
+
+    // Файл секретов браузера: он существует и в нём есть хотя бы одна строка.
+    const secretsPath = join(dshHomeOf(options), 'browser-secrets.env')
+    let secretsLines = -1
+    try {
+      secretsLines = (await readFile(secretsPath, 'utf8'))
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => /^[A-Za-z0-9_]+=.+$/.test(line)).length
+    } catch {
+      secretsLines = -1
+    }
+    checks.push({
+      id: 'secrets',
+      title: 'Секреты браузера',
+      ok: secretsLines > 0,
+      detail: secretsLines === -1
+        ? 'нет файла browser-secrets.env'
+        : secretsLines === 0
+          ? 'файл пуст — впиши логины сайтов'
+          : `заполнен: ${secretsLines} строк`,
+      fix: 'secrets',
+    })
+  }
+
+  const mcp = await mcpConfigured(options)
   checks.push({
     id: 'mcp',
     title: 'MCP-сервер Playwright',
@@ -455,14 +847,15 @@ async function collectHealth(ctx) {
     fix: 'mcp',
   })
 
-  // Версии: показываем только итог, подробности — в маршруте обновлений.
-  const versions = []
-  for (const item of REPOS) {
-    const installed = await installedVersion(item.name)
-    if (installed === undefined) continue
-    const remote = await remoteVersion(item.repo)
-    versions.push({ name: item.name, installed, latest: remote.version, behind: remote.version !== undefined && compareVersions(remote.version, installed) > 0 })
-  }
+  // Версии: каталог — только установленные плагины профиля; подробности —
+  // в маршруте обновлений.
+  const updateRows = await collectUpdateRows(options)
+  const versions = updateRows.rows.map((row) => ({
+    name: row.name,
+    installed: row.installed,
+    latest: row.latest,
+    behind: row.behind === true,
+  }))
   const behind = versions.filter((row) => row.behind)
   checks.push({
     id: 'versions',
@@ -472,7 +865,14 @@ async function collectHealth(ctx) {
     fix: 'versions',
   })
 
-  return { ok: true, checks, versions, at: new Date().toISOString() }
+  return {
+    ok: true,
+    checks,
+    versions,
+    integrations,
+    catalog: { source: updateRows.source, plugins: updateRows.rows.length },
+    at: new Date().toISOString(),
+  }
 }
 
 /** Дописать MCP-сервер playwright в профиль, если его нет. */
@@ -949,25 +1349,9 @@ export function apply(ctx) {
         methods: ['POST'],
         requestBody: 'buffered',
         fetch: async () => {
-          const rows = []
-          for (const item of REPOS) {
-            const installed = await installedVersion(item.name)
-            if (installed === undefined) continue
-            const remote = await remoteVersion(item.repo)
-            if (remote.version === undefined) {
-              rows.push({ name: item.name, repo: item.repo, installed, error: remote.error ?? 'версия не прочитана' })
-              continue
-            }
-            rows.push({
-              name: item.name,
-              repo: item.repo,
-              installed,
-              latest: remote.version,
-              behind: compareVersions(remote.version, installed) > 0,
-            })
-          }
-          await noteVersionChanges(rows)
-          return json({ ok: true, rows })
+          const result = await collectUpdateRows()
+          await noteVersionChanges(result.rows)
+          return json({ ok: true, rows: result.rows, source: result.source })
         },
       })
 
@@ -978,7 +1362,7 @@ export function apply(ctx) {
         fetch: async () => {
           try {
             const health = await collectHealth(ctx)
-            const bad = health.checks.filter((check) => check.ok !== true)
+            const bad = health.checks.filter((check) => check.ok !== true && check.installed !== false)
             await appendLog({ kind: 'health', ok: bad.length === 0, text: bad.length === 0 ? 'все проверки пройдены' : 'требуют внимания: ' + bad.map((check) => check.title).join(', ') })
             return json(health)
         
