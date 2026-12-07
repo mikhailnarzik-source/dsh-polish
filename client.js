@@ -342,6 +342,8 @@ window.__ModuleLoader__.load({
       panelsInMore: 'In the “More” menu',
       panelsVisibleCount: 'enabled: {count} of {total}',
       panelsVisibilityHint: 'Turn the switch off — the row disappears from both the left sidebar and the “More” menu. Turn it back on — the plugin returns to “More”, where it can be pinned.',
+      panelsReset: 'Reset the panel',
+      panelsResetTitle: 'Bring back all known panels: every plugin becomes visible and pinned in the left sidebar',
       shortcutHint: 'A panel never disappears for good: unpinned ones wait in the “More” menu, where the “Pin” button brings them back to the left sidebar.',
       panelRowHint: 'Click the row — show or hide the panel in the left sidebar',
       appearanceHintTitle: 'Turns the shared hover/focus layer on or off for all plugins',
@@ -443,6 +445,8 @@ window.__ModuleLoader__.load({
       panelsInMore: 'В меню «Ещё»',
       panelsVisibleCount: 'включено: {count} из {total}',
       panelsVisibilityHint: 'Выключите переключатель — строка исчезнет и из левой панели, и из меню «Ещё». Включите обратно — плагин снова появится в «Ещё», откуда его можно закрепить.',
+      panelsReset: 'Сбросить панель',
+      panelsResetTitle: 'Вернуть все известные панели: каждый плагин снова виден и закреплён в левом меню',
       shortcutHint: 'Панель не пропадает насовсем: откреплённые ждут в меню «Ещё», откуда кнопка «Закрепить» возвращает их в левое меню.',
       panelRowHint: 'Клик по строке — показать или скрыть панель в левом меню',
       appearanceHintTitle: 'Включает общий слой подсветки наведения и фокуса для всех плагинов',
@@ -2139,6 +2143,25 @@ ${PANEL_ICON_CSS}
       notifyPanelStateListeners()
     }
 
+    /**
+     * «Сбросить панель»: удалить сохранённые записи видимости и закрепления.
+     * Пустое состояние — это «все известные панели видимы и закреплены», так
+     * что сброс возвращает полный состав левого меню. Состояние панели —
+     * свойство устройства и профилем не синхронизируется, поэтому после
+     * приёма чужого профиля локальный состав не меняется.
+     */
+    function resetPanelState() {
+      try {
+        localStorage.removeItem(PANEL_VISIBILITY_KEY)
+      } catch {
+        // без хранилища сбрасываем только память — до перезагрузки
+      }
+      panelState = emptyPanelState()
+      dispatchPanelsChanged(getPanelState())
+      notifyPanelStateListeners()
+      return getPanelState()
+    }
+
     /** Подписка на изменение видимости/закрепления: возвращает отписку. */
     function subscribePanelState(listener) {
       panelStateListeners.add(listener)
@@ -3028,6 +3051,12 @@ ${PANEL_ICON_CSS}
         setPanelVisible(id, nextVisible)
         setState(getPanelState())
       }
+      // Сброс возвращает полный состав: скрытые и откреплённые панели снова в меню.
+      const resetPanels = () => {
+        resetPanelState()
+        setState(getPanelState())
+        setPanelsRevision((value) => value + 1)
+      }
       const visibleCount = panels.filter((panel) => state.visible.includes(panel.pluginId)).length
       /**
        * Клик по строке переключает панель целиком, но клик по флажку и его
@@ -3043,9 +3072,23 @@ ${PANEL_ICON_CSS}
         }
         return false
       }
-      const actions = chipNode(
-        fmt(t('panelsVisibleCount'), { count: visibleCount, total: panels.length }),
-        'brand',
+      const actions = h(
+        'div',
+        { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 } },
+        chipNode(fmt(t('panelsVisibleCount'), { count: visibleCount, total: panels.length }), 'brand'),
+        h(
+          'button',
+          {
+            type: 'button',
+            style: S.secondary,
+            'data-dsh-polish-button': 'secondary',
+            'data-dsh-polish-reset-panels': 'button',
+            title: t('panelsResetTitle'),
+            'aria-label': t('panelsResetTitle'),
+            onClick: resetPanels,
+          },
+          t('panelsReset'),
+        ),
       )
       return cardSection(
         'panels',
