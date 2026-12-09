@@ -811,10 +811,10 @@ ${PANEL_ICON_CSS}
    Отличается только иконка. Боковой отступ подвала — как у строки «Новой
    сессии» (paint inset 3 + 1), поэтому кнопки встают в одну линию. Селектор
    ограничен footArea левой панели, чтобы не задеть чужие footerActions. */
-[class*='footArea'] [class*='footerActions'] {
+[class*='footArea'] [class*='footerActions']:has([data-dsh-polish-reload]) {
   padding: 0 calc(var(--dsh-sidebar-paint-inset, 3px) + 1px);
 }
-[class*='collapsed'] [class*='footArea'] [class*='footerActions'] {
+[class*='collapsed'] [class*='footArea'] [class*='footerActions']:has([data-dsh-polish-reload]) {
   padding: 0;
 }
 [data-dsh-polish-reload] {
