@@ -4312,7 +4312,14 @@ ${PANEL_ICON_CSS}
 
     function apply(ctx) {
       const locale = ctx.locale
-      locale.register(NS, { en, ru })
+      // HMR может применить новый модуль поверх старого: повторная регистрация
+      // того же namespace не должна валить весь dsh-polish.
+      try {
+        locale.register(NS, { en, ru })
+      } catch (error) {
+        const message = String(error?.message ?? error)
+        if (!message.includes('already has locale')) throw error
+      }
       translate = locale.bind(NS)
 
       watchTheme()
