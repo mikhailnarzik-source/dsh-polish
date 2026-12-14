@@ -4319,16 +4319,8 @@ ${PANEL_ICON_CSS}
       applyStyles(ctx)
       applyDetailCollapse(ctx)
       installReloadShortcut(ctx)
-      try {
-        ctx.slots.inject('sidebar.footer.action', () =>
-          ctx.slots.register(
-            { name: 'sidebar.footer.action', id: 'dsh-polish-reload', order: 90, locale: NS },
-            FooterReloadButton,
-          ),
-        )
-      } catch (error) {
-        console.error('[dsh-polish] кнопка обновления недоступна:', error)
-      }
+      // Кнопка «Обновить» в подвале убрана: окно обновляется через Ctrl+R / F5
+      // (тот же защищённый путь) и кнопкой на странице «Оформление интерфейса».
 
       // Меню «Ещё» в левой панели: список видимых-но-не-закреплённых панелей
       // с булавкой у каждой и кнопка «Закрепить все панели (N)».
