@@ -82,7 +82,7 @@ function makeReact() {
   return react
 }
 
-function boot(fetchImpl) {
+function boot(fetchImpl, extra = {}) {
   let registration
   const store = new Map()
   const localStorage = {
@@ -123,14 +123,17 @@ function boot(fetchImpl) {
     cancelAnimationFrame() {},
     location: { href: 'http://localhost/', search: '' },
   }
+  if (extra.window !== undefined) Object.assign(windowStub, extra.window)
+  if (extra.document !== undefined) Object.assign(documentStub, extra.document)
+  if (extra.navigator !== undefined) Object.assign(navigatorStub, extra.navigator)
   const sandbox = {
     window: windowStub,
     localStorage,
     navigator: navigatorStub,
     document: documentStub,
     console: { log() {}, warn() {}, error() {}, info() {}, debug() {} },
-    setTimeout: () => 0,
-    clearTimeout() {},
+    setTimeout: extra.setTimeout ?? (() => 0),
+    clearTimeout: extra.clearTimeout ?? (() => {}),
     setInterval: () => 0,
     clearInterval() {},
     queueMicrotask() {},
@@ -195,7 +198,7 @@ function boot(fetchImpl) {
     sessions: {},
     remote: {},
   })
-  return { slots, react, storage: store }
+  return { slots, react, storage: store, module }
 }
 
 function walk(node, visit) {
@@ -326,4 +329,223 @@ test('«Дополнительно» раскрывается и запомин�
   assert.equal(nextToggle.props['aria-expanded'], 'true', 'раздел раскрыт')
   assert.equal(nextBody.props.hidden, false, 'тело показано')
   assert.equal(boot1.storage.get('dsh-polish:more-open'), '1', 'состояние запомнено в localStorage')
+})
+
+test('«Исправить»: итог исправления остаётся виден после перечитывания проверок', async () => {
+  let fixed = false
+  const calls = []
+  const fetchImpl = async (url) => {
+    const path = String(url)
+    calls.push(path)
+    if (path.includes('/api/dsh-polish/health')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          checks: [{ id: 'mcp', title: 'MCP', ok: fixed, detail: fixed ? 'готово' : 'нет связи', fix: 'mcp' }],
+          integrations: {},
+        }),
+      }
+    }
+    if (path.includes('/api/dsh-polish/fix')) {
+      fixed = true
+      return { ok: true, status: 200, json: async () => ({ ok: true, message: 'MCP починен' }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ rows: [] }) }
+  }
+  const boot1 = boot(fetchImpl)
+  let page = renderPage(boot1)
+  const check = findAll(page, (element) => element.type === 'button' && element.props['data-dsh-polish-health-check'] === 'primary')[0]
+  check.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  page = renderPage(boot1)
+  const fix = findAll(page, (element) => element.type === 'button' && textOf(element) === 'fix')[0]
+  assert.ok(fix, 'кнопка «Исправить» у упавшей проверки')
+  fix.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  page = renderPage(boot1)
+
+  assert.ok(calls.includes('/api/dsh-polish/fix'), 'запрос исправления отправлен')
+  const details = findAll(page, (element) => element.props?.['data-dsh-polish-card'] === 'healthDetails')[0]
+  assert.match(textOf(details), /MCP починен/, 'итог исправления не стёрт перечитыванием проверок')
+})
+
+test('«Скопировать команды»: при отказе буфера показываются сами команды, а не ложное «скопировано»', async () => {
+  const { fetchImpl } = fetchStub()
+  const boot1 = boot(fetchImpl, {
+    navigator: {
+      clipboard: { writeText: async () => { throw new Error('clipboard denied') } },
+    },
+  })
+  let page = renderPage(boot1)
+  const check = findAll(page, (element) => element.type === 'button' && element.props['data-dsh-polish-health-check'] === 'primary')[0]
+  check.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  page = renderPage(boot1)
+  const copy = findAll(page, (element) => element.type === 'button' && textOf(element) === 'copyCommands')[0]
+  assert.ok(copy, 'кнопка «Скопировать команды» при доступных обновлениях')
+  await copy.props.onClick()
+  page = renderPage(boot1)
+  const updates = findAll(page, (element) => element.props?.['data-dsh-polish-card'] === 'updates')[0]
+  const text = textOf(updates)
+  assert.match(text, /dsh plugin --profile desktop add github:/, 'команды показаны для ручного копирования')
+  assert.equal(text.includes('commandsCopied'), false, 'ложного сообщения об успехе нет')
+})
+
+test('«Скопировать команды»: при рабочем буфере показывается подтверждение', async () => {
+  const { fetchImpl } = fetchStub()
+  const written = []
+  const boot1 = boot(fetchImpl, {
+    navigator: {
+      clipboard: { writeText: async (text) => { written.push(text) } },
+    },
+  })
+  let page = renderPage(boot1)
+  const check = findAll(page, (element) => element.type === 'button' && element.props['data-dsh-polish-health-check'] === 'primary')[0]
+  check.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  page = renderPage(boot1)
+  const copy = findAll(page, (element) => element.type === 'button' && textOf(element) === 'copyCommands')[0]
+  await copy.props.onClick()
+  page = renderPage(boot1)
+  const updates = findAll(page, (element) => element.props?.['data-dsh-polish-card'] === 'updates')[0]
+  assert.equal(written.length, 1, 'команда записана в буфер один раз')
+  assert.match(written[0], /^dsh plugin --profile desktop add github:/, 'в буфер уходят команды dsh plugin')
+  assert.match(textOf(updates), /commandsCopied/, 'показано подтверждение копирования')
+})
+
+/** Мини-DOM для проверки предупреждения о перезапуске во время работы. */
+function makeDom() {
+  class FakeNode {
+    constructor(tag) {
+      this.tagName = String(tag).toUpperCase()
+      this.attributes = {}
+      this.children = []
+      this.listeners = {}
+      this.parent = null
+      this.textContent = ''
+      this.id = ''
+      this.ownerDocument = null
+      this.focused = false
+    }
+    setAttribute(name, value) { this.attributes[name] = String(value) }
+    getAttribute(name) { return this.attributes[name] ?? null }
+    appendChild(child) { this.children.push(child); child.parent = this; return child }
+    remove() {
+      if (this.parent !== null) {
+        this.parent.children = this.parent.children.filter((item) => item !== this)
+        this.parent = null
+      }
+    }
+    addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn) }
+    removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] ?? []).filter((item) => item !== fn) }
+    dispatch(type, extra = {}) {
+      for (const fn of [...(this.listeners[type] ?? [])]) fn({ type, currentTarget: this, preventDefault() {}, ...extra })
+    }
+    contains(node) {
+      if (node === this) return true
+      return this.children.some((child) => child.contains(node))
+    }
+    focus() { this.focused = true; if (this.ownerDocument !== null) this.ownerDocument.activeElement = this }
+  }
+  const doc = {
+    activeElement: null,
+    listeners: {},
+    body: new FakeNode('body'),
+    createElement(tag) {
+      const node = new FakeNode(tag)
+      node.ownerDocument = doc
+      return node
+    },
+    addEventListener(type, fn) { (doc.listeners[type] ??= []).push(fn) },
+    removeEventListener(type, fn) { doc.listeners[type] = (doc.listeners[type] ?? []).filter((item) => item !== fn) },
+    dispatch(type, extra = {}) {
+      for (const fn of [...(doc.listeners[type] ?? [])]) fn({ type, preventDefault() {}, ...extra })
+    },
+  }
+  doc.body.ownerDocument = doc
+  return doc
+}
+
+function findAllDom(node, predicate, found = []) {
+  if (predicate(node)) found.push(node)
+  for (const child of node.children ?? []) findAllDom(child, predicate, found)
+  return found
+}
+
+test('предупреждение о работе: alertdialog, фокус на «Не сейчас», Escape и пауза автоскрытия', () => {
+  const doc = makeDom()
+  const timers = new Map()
+  let nextTimer = 1
+  const previous = doc.createElement('button')
+  previous.id = 'previous'
+  doc.body.appendChild(previous)
+  previous.focus()
+  const { fetchImpl } = fetchStub()
+  const boot1 = boot(fetchImpl, {
+    document: doc,
+    setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id },
+    clearTimeout: (id) => { timers.delete(id) },
+  })
+  const { showReloadWarning } = boot1.module.__test
+  let forced = 0
+  showReloadWarning({ message: 'Идёт работа', active: [{ kind: 'session', title: 'Сессия A', sessionId: 's1' }] }, () => { forced += 1 })
+
+  const box = doc.body.children.find((node) => node.getAttribute('data-dsh-polish-reload-warning') === 'busy')
+  assert.ok(box, 'предупреждение добавлено в документ')
+  assert.equal(box.getAttribute('role'), 'alertdialog', 'роль alertdialog для озвучивания и фокуса')
+  assert.equal(box.getAttribute('aria-modal'), 'false', 'предупреждение не блокирует интерфейс модально')
+  const title = findAllDom(box, (node) => node.getAttribute('data-dsh-polish-reload-warning-title') === 'title')[0]
+  const note = findAllDom(box, (node) => node.getAttribute('data-dsh-polish-reload-warning-note') === 'note')[0]
+  assert.equal(box.getAttribute('aria-labelledby'), title.id, 'заголовок связан через aria-labelledby')
+  assert.equal(box.getAttribute('aria-describedby'), note.id, 'пояснение связано через aria-describedby')
+  const cancel = findAllDom(box, (node) => node.getAttribute('data-dsh-polish-reload-cancel') === 'button')[0]
+  const force = findAllDom(box, (node) => node.getAttribute('data-dsh-polish-reload-force') === 'button')[0]
+  assert.ok(cancel, 'есть безопасная кнопка «Не сейчас»')
+  assert.ok(force, 'есть кнопка принудительного перезапуска')
+  assert.equal(doc.activeElement, cancel, 'фокус переведён на «Не сейчас», а не на опасное действие')
+  assert.equal(timers.size, 1, 'автоскрытие запланировано')
+
+  box.dispatch('mouseenter')
+  assert.equal(timers.size, 0, 'наведение курсора останавливает автоскрытие')
+  box.dispatch('mouseleave')
+  assert.equal(timers.size, 1, 'после ухода курсора автоскрытие возобновляется')
+  box.dispatch('focusin')
+  assert.equal(timers.size, 0, 'фокус внутри останавливает автоскрытие')
+  box.dispatch('focusout', { relatedTarget: force })
+  assert.equal(timers.size, 0, 'переход фокуса между кнопками не возобновляет таймер')
+  box.dispatch('focusout', { relatedTarget: previous })
+  assert.equal(timers.size, 1, 'после ухода фокуса таймер снова работает')
+
+  let prevented = false
+  doc.dispatch('keydown', { key: 'Escape', preventDefault() { prevented = true } })
+  assert.equal(prevented, true, 'Escape обработан')
+  assert.equal(doc.body.children.includes(box), false, 'Escape закрывает предупреждение')
+  assert.equal(doc.activeElement, previous, 'фокус возвращён на прежний элемент')
+  assert.equal(timers.size, 0, 'таймер снят вместе с предупреждением')
+
+  // Повторное открытие: «Не сейчас» закрывает без перезапуска, force вызывает onForce один раз.
+  showReloadWarning({ message: 'Идёт работа', active: [] }, () => { forced += 1 })
+  const box2 = doc.body.children.find((node) => node.getAttribute('data-dsh-polish-reload-warning') === 'busy')
+  assert.ok(box2, 'предупреждение открыто повторно')
+  const cancel2 = findAllDom(box2, (node) => node.getAttribute('data-dsh-polish-reload-cancel') === 'button')[0]
+  cancel2.dispatch('click')
+  assert.equal(doc.body.children.includes(box2), false, '«Не сейчас» закрывает предупреждение')
+  assert.equal(forced, 0, 'отмена не запускает принудительный перезапуск')
+
+  showReloadWarning({ message: 'Идёт работа', active: [] }, () => { forced += 1 })
+  const box3 = doc.body.children.find((node) => node.getAttribute('data-dsh-polish-reload-warning') === 'busy')
+  const force3 = findAllDom(box3, (node) => node.getAttribute('data-dsh-polish-reload-force') === 'button')[0]
+  force3.dispatch('click')
+  assert.equal(forced, 1, 'force вызывает перезапуск ровно один раз')
+  assert.equal(doc.body.children.includes(box3), false, 'после force предупреждение убрано')
+})
+
+test('предупреждение о работе: стили кнопки отмены и клавиатурного фокуса', async () => {
+  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  assert.match(source, /\[data-dsh-polish-reload-cancel\]:focus-visible\s*\{[^}]*outline:\s*2px solid/u, 'у «Не сейчас» видимый фокус')
+  assert.match(source, /\[data-dsh-polish-reload-cancel\]:hover\s*\{/u, 'у «Не сейчас» есть hover')
+  assert.match(source, /reloadCancel:\s*'Не сейчас'/u, 'подпись отмены на русском')
+  assert.match(source, /reloadCancel:\s*'Not now'/u, 'подпись отмены на английском')
 })

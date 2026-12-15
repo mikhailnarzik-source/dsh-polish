@@ -270,6 +270,7 @@ window.__ModuleLoader__.load({
       reloadFailed: 'Failed',
       reloadBusy: 'Work in progress: wait until it finishes',
       reloadBusyNote: 'Reloading now would duplicate sessions and leave plugins half applied. Finish all sessions and subagents first.',
+      reloadCancel: 'Not now',
       reloadForce: 'Reload anyway',
       reloadForceHint: 'The reload interrupts open turns and may duplicate sessions.',
       reloadActiveSession: 'Session',
@@ -373,6 +374,7 @@ window.__ModuleLoader__.load({
       reloadFailed: 'Не удалось',
       reloadBusy: 'Идёт работа: дождитесь завершения',
       reloadBusyNote: 'Перезапуск сейчас даст дубли сессий и отвалившиеся плагины. Дождитесь завершения всех сессий и субагентов.',
+      reloadCancel: 'Не сейчас',
       reloadForce: 'Всё равно перезапустить',
       reloadForceHint: 'Перезапуск прервёт открытые ходы и может дать дубли сессий.',
       reloadActiveSession: 'Сессия',
@@ -984,6 +986,27 @@ ${PANEL_ICON_CSS}
   flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
+}
+[data-dsh-polish-reload-warning] [data-dsh-polish-reload-cancel] {
+  box-sizing: border-box;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l4);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+[data-dsh-polish-reload-warning] [data-dsh-polish-reload-cancel]:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+[data-dsh-polish-reload-warning] [data-dsh-polish-reload-cancel]:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
 }
 [data-dsh-polish-reload-warning] [data-dsh-polish-reload-force] {
   box-sizing: border-box;
@@ -3616,7 +3639,8 @@ ${PANEL_ICON_CSS}
         }
       }
 
-      const checkHealth = async () => {
+      /** Перечитать проверки; `note` позволяет сохранить итог только что выполненного исправления. */
+      const checkHealth = async (note) => {
         setHealth((current) => ({ ...current, busy: true, note: '' }))
         try {
           const response = await fetch(HEALTH_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
@@ -3624,10 +3648,10 @@ ${PANEL_ICON_CSS}
           setHealth({
             state: data?.ok === true ? data : { checks: [], message: data?.message ?? t('checkFailed') },
             busy: false,
-            note: '',
+            note: typeof note === 'string' ? note : '',
           })
         } catch (error) {
-          setHealth({ state: { checks: [], message: String(error?.message ?? error) }, busy: false, note: '' })
+          setHealth({ state: { checks: [], message: String(error?.message ?? error) }, busy: false, note: typeof note === 'string' ? note : '' })
         }
       }
 
@@ -3636,8 +3660,10 @@ ${PANEL_ICON_CSS}
         try {
           const response = await fetch(FIX_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) })
           const data = await response.json()
-          setHealth((current) => ({ ...current, note: String(data?.message ?? t('allOk')) }))
-          await checkHealth()
+          const message = String(data?.message ?? t('allOk'))
+          setHealth((current) => ({ ...current, note: message }))
+          // Итог исправления остаётся на виду и после перечитывания проверок.
+          await checkHealth(message)
         } catch (error) {
           setHealth((current) => ({ ...current, note: fmt(t('fixFailed'), { message: String(error?.message ?? error) }) }))
         }
@@ -3754,12 +3780,17 @@ ${PANEL_ICON_CSS}
               busy: updates.busy,
               note: updates.note,
               onCheck: loadUpdates,
-              copyCommands: () => {
+              copyCommands: async () => {
                 const commands = behind.map((row) => 'dsh plugin --profile desktop add github:' + (row.repo ?? row.name)).join('\n')
                 try {
-                  void navigator.clipboard.writeText(commands)
+                  if (navigator.clipboard === undefined || typeof navigator.clipboard.writeText !== 'function') {
+                    throw new Error('clipboard unavailable')
+                  }
+                  await navigator.clipboard.writeText(commands)
                   setUpdates((current) => ({ ...current, note: fmt(t('commandsCopied'), { count: behind.length }) }))
                 } catch {
+                  // Буфер недоступен или отклонил запись: показываем команды,
+                  // чтобы их можно было скопировать вручную, и не врём об успехе.
                   setUpdates((current) => ({ ...current, note: commands }))
                 }
               },
@@ -3960,20 +3991,78 @@ ${PANEL_ICON_CSS}
     // Текущее предупреждение «идёт работа» и таймер его автоскрытия.
     let reloadWarningNode
     let reloadWarningTimer
+    let reloadWarningHover = false
+    let reloadWarningFocus = false
+    let reloadWarningOnKeydown
+    let reloadWarningOnEnter
+    let reloadWarningOnLeave
+    let reloadWarningOnFocusIn
+    let reloadWarningOnFocusOut
+    let reloadWarningReturnFocus
 
-    /** Убрать предупреждение «идёт работа» из документа. */
+    /** Запустить автоскрытие предупреждения, если на него не наведён курсор и не стоит фокус. */
+    function scheduleReloadWarningHide() {
+      if (reloadWarningTimer !== undefined) {
+        clearTimeout(reloadWarningTimer)
+        reloadWarningTimer = undefined
+      }
+      if (reloadWarningNode === undefined) return
+      if (reloadWarningHover || reloadWarningFocus) return
+      reloadWarningTimer = setTimeout(() => { hideReloadWarning() }, RELOAD_WARNING_MS)
+      if (typeof reloadWarningTimer?.unref === 'function') reloadWarningTimer.unref()
+    }
+
+    function pauseReloadWarning() {
+      if (reloadWarningTimer !== undefined) {
+        clearTimeout(reloadWarningTimer)
+        reloadWarningTimer = undefined
+      }
+    }
+
+    function resumeReloadWarning() {
+      if (reloadWarningHover || reloadWarningFocus) return
+      scheduleReloadWarningHide()
+    }
+
+    /** Убрать предупреждение «идёт работа» из документа и вернуть фокус. */
     function hideReloadWarning() {
       if (reloadWarningTimer !== undefined) {
         clearTimeout(reloadWarningTimer)
         reloadWarningTimer = undefined
       }
+      reloadWarningHover = false
+      reloadWarningFocus = false
       try {
+        if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function' && reloadWarningOnKeydown !== undefined) {
+          document.removeEventListener('keydown', reloadWarningOnKeydown)
+        }
         if (reloadWarningNode !== undefined) {
+          const node = reloadWarningNode
+          if (reloadWarningOnEnter !== undefined && typeof node.removeEventListener === 'function') {
+            node.removeEventListener('mouseenter', reloadWarningOnEnter)
+            node.removeEventListener('mouseleave', reloadWarningOnLeave)
+            node.removeEventListener('focusin', reloadWarningOnFocusIn)
+            node.removeEventListener('focusout', reloadWarningOnFocusOut)
+          }
           reloadWarningNode.remove()
           reloadWarningNode = undefined
         }
       } catch {
         reloadWarningNode = undefined
+      }
+      reloadWarningOnKeydown = undefined
+      reloadWarningOnEnter = undefined
+      reloadWarningOnLeave = undefined
+      reloadWarningOnFocusIn = undefined
+      reloadWarningOnFocusOut = undefined
+      const previous = reloadWarningReturnFocus
+      reloadWarningReturnFocus = undefined
+      if (previous !== undefined && previous !== null && typeof previous.focus === 'function') {
+        try {
+          previous.focus()
+        } catch {
+          // Элемент уже исчез из документа — возвращать фокус некуда.
+        }
       }
     }
 
@@ -4003,10 +4092,14 @@ ${PANEL_ICON_CSS}
         const box = document.createElement('div')
         box.className = 'dsh-polish-reload-warning'
         box.setAttribute(RELOAD_WARNING_FLAG, 'busy')
-        box.setAttribute('role', 'alert')
+        box.setAttribute('role', 'alertdialog')
+        box.setAttribute('aria-modal', 'false')
+        box.setAttribute('aria-labelledby', 'dsh-polish-reload-warning-title')
+        box.setAttribute('aria-describedby', 'dsh-polish-reload-warning-note')
         box.setAttribute('aria-live', 'assertive')
 
         const title = document.createElement('div')
+        title.id = 'dsh-polish-reload-warning-title'
         title.setAttribute('data-dsh-polish-reload-warning-title', 'title')
         const message = typeof info?.message === 'string' && info.message.trim() !== ''
           ? info.message.trim()
@@ -4034,17 +4127,26 @@ ${PANEL_ICON_CSS}
         }
 
         const note = document.createElement('div')
+        note.id = 'dsh-polish-reload-warning-note'
         note.setAttribute('data-dsh-polish-reload-warning-note', 'note')
         note.textContent = t('reloadBusyNote')
         box.appendChild(note)
 
         const actions = document.createElement('div')
         actions.setAttribute('data-dsh-polish-reload-warning-actions', 'actions')
+        const cancel = document.createElement('button')
+        cancel.type = 'button'
+        cancel.setAttribute('data-dsh-polish-reload-cancel', 'button')
+        cancel.textContent = t('reloadCancel')
+        cancel.addEventListener('click', () => {
+          hideReloadWarning()
+        })
         const force = document.createElement('button')
         force.type = 'button'
         force.setAttribute('data-dsh-polish-reload-force', 'button')
         force.textContent = t('reloadForce')
         force.addEventListener('click', () => {
+          hideReloadWarning()
           if (typeof onForce !== 'function') return
           try {
             onForce()
@@ -4052,13 +4154,58 @@ ${PANEL_ICON_CSS}
             console.error('[dsh-polish] принудительный перезапуск недоступен:', error)
           }
         })
+        actions.appendChild(cancel)
         actions.appendChild(force)
         box.appendChild(actions)
 
+        reloadWarningReturnFocus = typeof document !== 'undefined' ? document.activeElement : undefined
+        reloadWarningHover = false
+        reloadWarningFocus = false
+        reloadWarningOnEnter = () => {
+          reloadWarningHover = true
+          pauseReloadWarning()
+        }
+        reloadWarningOnLeave = () => {
+          reloadWarningHover = false
+          resumeReloadWarning()
+        }
+        reloadWarningOnFocusIn = () => {
+          reloadWarningFocus = true
+          pauseReloadWarning()
+        }
+        reloadWarningOnFocusOut = (event) => {
+          const next = event?.relatedTarget
+          if (next !== undefined && next !== null && typeof box.contains === 'function' && box.contains(next)) return
+          reloadWarningFocus = false
+          resumeReloadWarning()
+        }
+        reloadWarningOnKeydown = (event) => {
+          if (event?.key === 'Escape') {
+            if (typeof event.preventDefault === 'function') event.preventDefault()
+            hideReloadWarning()
+          }
+        }
+        if (typeof box.addEventListener === 'function') {
+          box.addEventListener('mouseenter', reloadWarningOnEnter)
+          box.addEventListener('mouseleave', reloadWarningOnLeave)
+          box.addEventListener('focusin', reloadWarningOnFocusIn)
+          box.addEventListener('focusout', reloadWarningOnFocusOut)
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('keydown', reloadWarningOnKeydown)
+        }
         document.body.appendChild(box)
         reloadWarningNode = box
-        reloadWarningTimer = setTimeout(() => { hideReloadWarning() }, RELOAD_WARNING_MS)
-        if (typeof reloadWarningTimer?.unref === 'function') reloadWarningTimer.unref()
+        scheduleReloadWarningHide()
+        // Безопасный выбор по умолчанию: фокус на «Не сейчас», а не на
+        // принудительном перезапуске; Escape тоже закрывает предупреждение.
+        if (typeof cancel.focus === 'function') {
+          try {
+            cancel.focus()
+          } catch {
+            // Фокус недоступен (например, в headless-окружении).
+          }
+        }
       } catch (error) {
         console.error('[dsh-polish] предупреждение о работе не показано:', error)
       }
@@ -4380,7 +4527,7 @@ ${PANEL_ICON_CSS}
     exports.NS = NS
     // Помощники для тестов независимости: в UI не участвуют, к DOM не
     // привязаны, на поведение плагина не влияют.
-    exports.__test = { integrationCheckMap, healthView, glyphForPluginId }
+    exports.__test = { integrationCheckMap, healthView, glyphForPluginId, showReloadWarning, hideReloadWarning }
     return module.exports
   },
 })
