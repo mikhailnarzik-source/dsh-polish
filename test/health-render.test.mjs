@@ -286,6 +286,11 @@ test('рендер «Состояние»: без соседних плагин�
     assert.match(text, /·/, 'нейтральная строка помечена точкой')
     assert.doesNotMatch(text, /✗/, 'нейтральная строка не красная')
   }
+  const marks = findAll(card, (element) => element.props?.role === 'img' && typeof element.props?.['aria-label'] === 'string')
+  assert.equal(marks.length, 10, 'у каждой проверки есть текстовый статус для экранного диктора')
+  assert.equal(marks.filter((element) => element.props['aria-label'] === 'healthStatusNeutral').length, 6)
+  assert.equal(marks.filter((element) => element.props['aria-label'] === 'healthStatusFail').length, 1)
+  assert.equal(marks.filter((element) => element.props['aria-label'] === 'healthStatusOk').length, 3)
 
   // Настоящая ошибка MCP остаётся красной.
   const redRows = findAll(card, (element) => textOf(element) === '✗')
@@ -309,6 +314,9 @@ test('рендер «Состояние»: без соседних плагин�
   assert.equal(chipTexts.includes('needsAttention'), false, 'нейтральные не считаются проблемой')
   assert.equal(findAll(cleanCard, (element) => textOf(element) === '✗').length, 0, 'красных строк нет')
   assert.equal(findAll(cleanCard, (element) => element.props?.['data-dsh-polish-neutral'] === 'true').length, 6, 'все шесть строк нейтральные')
+  const cleanMarks = findAll(cleanCard, (element) => element.props?.role === 'img')
+  assert.equal(cleanMarks.filter((element) => element.props['aria-label'] === 'healthStatusFail').length, 0, 'после исправления ошибок нет')
+  assert.equal(cleanMarks.filter((element) => element.props['aria-label'] === 'healthStatusOk').length, 4, 'успешные проверки названы словами')
 
   // Пробы маршрутов отсутствующих плагинов не выполняются.
   assert.equal(calls.filter((path) => path.includes('/api/dsh-sync/state')).length, 0, 'отсутствующий плагин не дёргаем')

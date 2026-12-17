@@ -1366,7 +1366,8 @@ export function apply(ctx) {
             await appendLog({ kind: 'health', ok: bad.length === 0, text: bad.length === 0 ? 'все проверки пройдены' : 'требуют внимания: ' + bad.map((check) => check.title).join(', ') })
             return json(health)
         
-    // Фон: проверяем версии и сами ставим новые, чтобы не нажимать кнопку.
+    // Спящий планировщик: блок остаётся после return обработчика health и в
+    // текущем выпуске не активен. Обновления запускаются только вручную.
     ctx.effect(() => {
       let stopped = false
       const tick = async () => {

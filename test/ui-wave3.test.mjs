@@ -62,3 +62,8 @@ test('волна 3: подписи подсказок есть в ru и en', () 
     assert.match(SOURCE, new RegExp(`${key}: '[^']{5,}'`), `подпись ${key} не пустая`)
   }
 })
+
+test('подсказка «Скопировать команды» не обещает установку поверх старой версии', () => {
+  assert.match(SOURCE, /titleCopyCommands: '[^']*remove the installed version first[^']*'/, 'en: сказано сначала удалить установленную версию')
+  assert.match(SOURCE, /titleCopyCommands: '[^']*сначала удалите установленную версию[^']*'/, 'ru: сказано сначала удалить установленную версию')
+})
